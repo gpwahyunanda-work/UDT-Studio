@@ -735,12 +735,24 @@ $('impFile').addEventListener('change', function () { impBuf = null; $('impGo').
 function impCall(dry) {
   var f = $('impFile').files[0]; if (!f) { $('impOut').textContent = 'Pilih berkas .xlsx dulu.'; return; }
   if (!dry && !anaValid(ana.value)) { $('impOut').innerHTML = '<span style="color:var(--pharos-red)">Ketik nama analis (di bagian Identitas run, 2 sampai 80 karakter) sebelum mengimpor.</span>'; return; }
-  var go = function () { return f.arrayBuffer().then(function (buf) { var hd = { 'x-file-name': encodeURIComponent(f.name), 'x-analyst-name': encodeURIComponent(anaValid(ana.value)) }; [['impP', 'x-product-name'], ['impS', 'x-strength'], ['impF', 'x-dosage-form']].forEach(function (x) { var v = $(x[0]).value.trim(); if (v) hd[x[1]] = encodeURIComponent(v); }); return api('POST', '/api/imports/xlsx' + (dry ? '?dry=1' : ''), null, { headers: hd, body: buf }); }); };
+  var go = function () { return f.arrayBuffer().then(function (buf) { var hd = { 'x-file-name': encodeURIComponent(f.name), 'x-analyst-name': encodeURIComponent(anaValid(ana.value) || ''), 'x-compile-id': String(PID || '') }; [['impP', 'x-product-name'], ['impS', 'x-strength'], ['impF', 'x-dosage-form']].forEach(function (x) { var v = $(x[0]).value.trim(); if (v) hd[x[1]] = encodeURIComponent(v); }); return api('POST', '/api/imports/xlsx' + (dry ? '?dry=1' : ''), null, { headers: hd, body: buf }); }); };
   var pre = dry ? Promise.resolve(true) : okAna().then(function (r) { return r.status === 200; });
   pre.then(function (ok) { if (!ok) { $('impOut').textContent = 'Nama analis belum valid.'; return null; } return go(); }).then(function (r) {
     if (!r) return;
-    if (r.status >= 400) { $('impOut').innerHTML = '<span style="color:var(--pharos-red)">' + esc(r.j.error || 'Impor gagal') + (r.j.details ? ': ' + esc(r.j.details.join('; ')) : '') + '</span>'; return; }
-    var j = r.j, h = '<div style="font-weight:600">' + (dry ? 'Laporan pencocokan (belum disimpan)' : 'Impor selesai') + '</div><ul style="margin:6px 0 0;padding-left:18px"><li>Produk: ' + esc(j.compile && j.compile.title) + '</li><li>' + j.runs + ' run, ' + j.comparisons + ' perbandingan; f2 cocok ' + j.f2_cocok + ', tidak cocok ' + j.f2_tidak_cocok + '.</li>';
+    if (r.status >= 400) { $('impOut').innerHTML = '<div style="color:var(--pharos-red);font-weight:600">' + esc(r.j.error || 'Impor gagal') + '</div>' + (r.j.details && r.j.details.length ? '<ul style="margin:6px 0 0;padding-left:18px;color:var(--pharos-ink)">' + r.j.details.map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('') + '</ul>' : ''); return; }
+    var j = r.j;
+    if (j.kind === 'udt_calculation') {   // F26 (D): laporan UDT Studio (Calculation) masuk ke produk terpilih
+      var ST = { baru: 'Baru', sama_persis: 'Sudah ada (sama persis, dilewati)', bentrok: 'Identitas sama, data beda: disimpan sebagai run ulang', terhapus: 'Pernah dihapus (dipulihkan)', ditimpa: 'Menimpa run lama', run_ulang: 'Disimpan sebagai run ulang' };
+      var u = '<div style="font-weight:600">' + (dry ? 'Laporan UDT Studio terbaca (belum disimpan)' : 'Impor selesai') + '</div><div style="margin-top:4px">Berkas <b>' + esc(j.source_name) + '</b> adalah laporan UDT Studio (Calculation). Data masuk ke produk <b>' + esc(j.target.name) + '</b>' + (j.product_in_file && j.product_in_file.length ? ' (nama produk pada berkas: ' + esc(j.product_in_file.join(', ')) + ')' : '') + '.</div>';
+      u += '<ul style="margin:6px 0 0;padding-left:18px">' + j.tabs.map(function (x) { return '<li>Tab ' + esc(x.tab) + ': ' + (x.role === 'reference' ? 'pembanding' : 'uji') + ' batch ' + esc(x.batch) + ', medium ' + esc(x.medium) + ', ' + x.vessels + ' vessel \u00d7 ' + x.points + ' titik. ' + esc(ST[x.status] || x.status) + '</li>'; }).join('');
+      (j.comparisons || []).forEach(function (c) { u += '<li>f2 ' + esc(c.test) + ' terhadap ' + esc(c.ref) + ' (' + esc(c.medium) + '): ' + fmt(c.f2) + ' \u2014 ' + esc(c.conclusion || '') + '</li>'; });
+      (j.notes || []).forEach(function (n) { u += '<li>' + esc(n) + '</li>'; });
+      (j.warnings || []).slice(0, 5).forEach(function (w) { u += '<li>' + esc(w.message) + '</li>'; });
+      $('impOut').innerHTML = u + '</ul>'; $('impGo').disabled = !dry;
+      if (!dry) { api('GET', '/api/products').then(function (p) { PRODUCTS = p.j.products || PRODUCTS; fillPicker(PID); }); reloadDash().then(function () { st.fresh = null; return api('GET', '/api/products/' + PID); }).then(function (x) { if (x && x.j) INFO = x.j; }); }
+      return;
+    }
+    var h = '<div style="font-weight:600">' + (dry ? 'Laporan pencocokan (belum disimpan)' : 'Impor selesai') + '</div><ul style="margin:6px 0 0;padding-left:18px"><li>Produk: ' + esc(j.compile && j.compile.title) + '</li><li>' + j.runs + ' run, ' + j.comparisons + ' perbandingan; f2 cocok ' + j.f2_cocok + ', tidak cocok ' + j.f2_tidak_cocok + '.</li>';
     if (j.tab_diabaikan && j.tab_diabaikan.length) h += '<li>Tab diabaikan: ' + esc(j.tab_diabaikan.join(', ')) + '</li>';
     if (j.ditahan) h += '<li>' + j.ditahan + ' blok ditahan (dicatat).</li>';
     (j.warnings || []).slice(0, 5).forEach(function (w) { h += '<li>' + esc(w.message) + '</li>'; });

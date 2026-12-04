@@ -15,6 +15,7 @@ import { buildCalcReportZip, buildSummaryXlsx } from './exportTemplates.js';
 import { routeRecord } from './record.js';
 import { readXlsxTabs } from './import/xlsxReader.js';
 import { readWorkbook } from './import/sheetReader.js';
+import { classifyUpload, unsupportedMessage, parseCalculation } from './import/udtReport.js';
 import { HttpError, resolveImportCompile, cleanText, nameKey, aliasKey, validateCompile, validatePackage, verifyStudioComparisons, classifyRuns, qualityWarnings, ensureAnalyst, commitPackage } from './ingest.js';
 
 const MAX_BODY = 1024 * 1024, MAX_XLSX = 4 * 1024 * 1024, SESSION_MS = 12 * 3600 * 1000;
@@ -267,6 +268,28 @@ export async function handle(req) {
       let rawName = ''; try { rawName = decodeURIComponent(req.headers.get('x-analyst-name') || ''); } catch { /* tidak valid: ditolak validator */ }
       const analystName = dry ? null : validateAnalystName(rawName);   // pratinjau (dry) tidak menulis, nama tidak wajib
       let tabs; try { tabs = await readXlsxTabs(buf); } catch { throw new HttpError(400, 'Berkas .xlsx tidak dapat dibaca'); }
+      const detected = classifyUpload(tabs, fileName);   // F26 (D): jenis berkas dikenali dulu; pesan bahasa analis, bukan "compile: wajib untuk impor"
+      if (detected.kind === 'udt_calculation') {
+        const cid = Number(req.headers.get('x-compile-id') || '');
+        if (!Number.isSafeInteger(cid) || cid < 1) throw new HttpError(400, `Berkas "${fileName}" adalah laporan UDT Studio (Calculation)`, { details: ['Pilih produk tujuan di bagian Identitas run (kolom Produk), lalu coba lagi. Data per vessel dibaca dari tab Calculation dan masuk ke produk yang dipilih.'] });
+        const cp = (await query('SELECT compile_id, product_name, strength, dosage_form FROM compile WHERE compile_id=$1', [cid])).rows[0]; if (!cp) throw new HttpError(404, 'Produk tujuan tidak ditemukan');
+        const existing = new Map((await query('SELECT code, full_name FROM medium WHERE compile_id=$1', [cid])).rows.map((x) => [x.code, x.full_name]));
+        const built = parseCalculation(detected.calc, { fileName, existing });
+        const pkg = verifyStudioComparisons(validatePackage({ compile_id: cid, ...built.pkg }, { kind: 'studio' }));
+        const cls = await classifyRuns({ query }, cid, pkg);
+        const target = [cp.product_name, cp.strength, cp.dosage_form].filter(Boolean).join(' ');
+        const view = { kind: 'udt_calculation', source_name: fileName, target: { id: cid, name: target }, product_in_file: built.info.products, medium_codes: built.info.medium_codes, tabs: built.info.tabs.map((x) => ({ ...x, status: cls.find((c) => c.key === x.tab)?.status || 'baru' })), comparisons: pkg.comparisons.map((c) => ({ test: pkg.runs.find((r) => r.key === c.testKey).batch_no, ref: pkg.runs.find((r) => r.key === c.refKey).batch_no, medium: pkg.runs.find((r) => r.key === c.testKey).medium_code, f2: c.f2, conclusion: c.conclusion_printed })), notes: built.info.notes, warnings: qualityWarnings(pkg) };
+        if (dry) return json(200, { dry: true, ...view });
+        const decisions = Object.fromEntries(cls.filter((c) => c.status === 'bentrok').map((c) => [c.key, 'ulang']));   // data beda dengan identitas sama: disimpan sebagai run ulang, tidak menimpa
+        const out = await tx(async (db) => commitPackage(db, { pkg, kind: 'studio', analystId: await ensureAnalyst(db, analystName), userId: me.user_id, pushId: randomUUID(), decisions, requestId, ipHash: ipH }));
+        return json(201, { ...out.result, ...view });
+      }
+      if (detected.kind === 'udt_report' || detected.kind === 'udt_summary' || detected.kind === 'tidak_dikenal') {
+        const why = unsupportedMessage(detected.kind, fileName);
+        if (detected.kind !== 'tidak_dikenal') throw new HttpError(400, why[0], { details: why.slice(1) });
+        let tryOld = null; try { tryOld = readWorkbook({ fileName, tabs }); } catch { /* jatuh ke pesan umum */ }
+        if (!tryOld || !tryOld.runs.length) throw new HttpError(400, why[0], { details: why.slice(1) });
+      }
       const raw = readWorkbook({ fileName, tabs });
       for (const t of tabs) if (t.emptyComments) raw.notes.push({ kind: 'info', sheet_tab: t.name, cell_range: null, message: `${t.emptyComments} komentar sel tanpa teks yang terbaca (komentar berutas Google tidak dibaca dari .xlsx; periksa di sheet asli)` });
       resolveImportCompile(raw, req.headers, fileName);   // F23: isian manual + galat jelas bila berkas ditolak
