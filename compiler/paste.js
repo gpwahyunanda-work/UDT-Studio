@@ -2,8 +2,11 @@
    Aturan: grid = persis baris tempelan; kolom mengikuti baris menit; tidak ada geser, tidak ada tumpah; bila jumlah kolom tidak cocok -> galat jelas, tidak menebak. */
 (function (g) {
 'use strict';
+function innerSpace(t) { return /\d[\s\u00a0]+\d/.test(String(t)); }
 function numOf(s) {   // koma atau titik desimal; bukan rumus
-  var t = String(s == null ? '' : s).trim().replace(/[\s\u00a0]/g, '').replace(/%$/, ''); if (t === '') return null;
+  var t = String(s == null ? '' : s).trim(); if (t === '') return null;
+  if (innerSpace(t)) return NaN;   // F31 (F30-04): spasi/NBSP di tengah angka ('1 7', pemisah ribuan) bukan angka; jangan diam-diam jadi 17
+  t = t.replace(/[\s\u00a0]/g, '').replace(/%$/, '');
   if (/^-?\d+,\d+$/.test(t)) t = t.replace(',', '.');
   return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
 }
@@ -115,11 +118,12 @@ function parse(text, curTP, NV, MAXTP) {
   });
   if (zeroIdx >= 0 && zeroBad) warnings.push('Kolom 0 menit berisi nilai selain 0 pada ' + zeroBad + ' sel; kolom 0 tidak dipakai (selalu 0).');
   var sorted = pos.slice().sort(function (a, b) { return a - b; });
-  var filled = 0, bad = 0;
-  outRows.forEach(function (rw) { sorted.forEach(function (m) { var c = rw.cells[m]; if (c !== undefined && c !== '') { filled++; var n = numOf(c); if (isNaN(n)) bad++; } }); });
+  var filled = 0, bad = 0, sp = 0;
+  outRows.forEach(function (rw) { sorted.forEach(function (m) { var c = rw.cells[m]; if (c !== undefined && c !== '') { filled++; var n = numOf(c); if (isNaN(n)) { if (innerSpace(c)) sp++; else bad++; } } }); });
+  if (sp) warnings.push(sp + ' sel punya spasi di tengah angka (mis. "1 7" atau pemisah ribuan); tetap ditaruh di tabel dan ditandai, tidak ikut hitungan sampai spasinya dihapus.');
   if (bad) warnings.push(bad + ' sel bukan angka; tetap ditaruh di tabel dan ditandai, tidak ikut hitungan.');
   return { ok: true, error: '', warnings: warnings, minutes: [0].concat(sorted), rows: outRows,
     info: { vessels: outRows.length, points: sorted.length, filled: filled, header: !!hdr, title: title > 0, vessel_labels: hasLabel, zero_column: zeroIdx >= 0, separator: tab ? 'tab' : 'spasi', explicit_minutes: !!hdr } };
 }
-g.UDTPaste = { parse: parse, numOf: numOf };
+g.UDTPaste = { parse: parse, numOf: numOf, innerSpace: innerSpace };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -863,7 +863,9 @@ function buildGrid(keep) {
   styleInputs();
 }
 function numOf(s) {   // pembacaan angka entri (koma atau titik desimal); BUKAN rumus
-  var t = String(s == null ? '' : s).trim().replace(/\s/g, ''); if (t === '') return null;
+  var t = String(s == null ? '' : s).trim(); if (t === '') return null;
+  if (/\d[\s\u00a0]+\d/.test(t)) return NaN;   // F31 (F30-04): spasi di tengah angka ('1 7') ditandai, bukan diam-diam 17
+  t = t.replace(/[\s\u00a0]/g, '');
   if (/^-?\d+,\d+$/.test(t)) t = t.replace(',', '.');
   return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
 }
