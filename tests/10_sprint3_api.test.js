@@ -39,7 +39,7 @@ test('Peran: pembaca boleh baca (GET) tetapi ditolak 403 untuk semua tulis; kata
   assert.equal((await r.put('/api/me/analyst', { name: 'Budi' })).status, 410);   // F10: nama analis = nama akun
   assert.equal((await r.post('/api/ingest/commit', { push_id: UUID(), package: {} })).status, 403);
   const bad = await new Client('10.0.0.50').post('/api/auth/login', { password: 'salah' }); assert.equal(bad.status, 401);
-  assert.equal((await w.get('/api/me')).json.role, 'penulis');
+  assert.equal((await w.get('/api/me')).json.role, 'andev');
 });
 
 test('Kirim ke Compiler: preview, commit, ulang aman (replay), klik ganda serentak, isi berbeda dengan push_id sama ditolak', async () => {

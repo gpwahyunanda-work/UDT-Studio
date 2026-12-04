@@ -24,8 +24,8 @@ Compiler adalah halaman web ("UDT Compiler", alamat `/compiler`) yang dibuat tim
 
 | Hal | Aturan |
 |---|---|
-| Masuk | **F12:** hanya **tiga akun bersama** (tidak ada akun per orang): **Formdev** dan **Andev** (peran penulis) dan **Admin** (peran admin). Masuk dengan **email ATAU username** (tanpa beda huruf besar-kecil) + kata sandi yang dibuat Wahyu (dibaca `scripts/user_admin.mjs seed-env` dari berkas env lokal; tidak pernah di repo, log, atau jejak). Kredensial sama di staging dan produksi (database terpisah). Sesi 12 jam di cookie HttpOnly yang hanya membawa nomor akun dan versi sesi; **peran, status aktif, dan nama dibaca ulang dari basis data tiap permintaan**. Tidak ada lupa kata sandi lewat email: **kata sandi diubah admin** (panel Pengguna) atau akun itu sendiri lewat Ganti kata sandi. |
-| Peran | *Pembaca*: dashboard dan ekspor. *Penulis*: pembaca + tambah, ubah, hapus, pulihkan, impor, dan Kirim dari Studio. *Admin*: penulis + kelola pengguna. Tabel lengkap peran x endpoint di butir 3.0. Penulisan oleh peran yang tidak berhak ditolak **403**; tanpa sesi **401**. |
+| Masuk | **F12:** hanya **tiga akun bersama** (tidak ada akun per orang): **Formdev** (peran formdev) dan **Andev** (peran andev) dan **Admin** (peran admin). Masuk dengan **email ATAU username** (tanpa beda huruf besar-kecil) + kata sandi yang dibuat Wahyu (dibaca `scripts/user_admin.mjs seed-env` dari berkas env lokal; tidak pernah di repo, log, atau jejak). Kredensial sama di staging dan produksi (database terpisah). Sesi 12 jam di cookie HttpOnly yang hanya membawa nomor akun dan versi sesi; **peran, status aktif, dan nama dibaca ulang dari basis data tiap permintaan**. Tidak ada lupa kata sandi lewat email: **kata sandi diubah admin** (panel Pengguna) atau akun itu sendiri lewat Ganti kata sandi. |
+| Peran | **F27:** *Pembaca*: dashboard dan ekspor. *Formdev*: pembaca + HANYA Compiler (tambah, ubah, hapus, pulihkan, impor sheet; tanpa Studio). *Andev*: formdev + Studio (Kirim ke Compiler) + status approval (Kelola). *Admin*: semua + Architecture + kelola pengguna + ubah data master di Record + membatalkan status approval. Peran lama *penulis* (sebelum migrasi 0009) diperlakukan seperti formdev. Tabel lengkap peran x endpoint di bagian 3.0. |
 | Jejak | Tiap penulisan mencatat **akun** (`user_id`: Formdev/Andev/Admin) **dan nama analis yang DIKETIK** pengguna (`analyst_id`), kapan (jam server), dan apa yang berubah. Tidak ada data yang dihapus fisik. |
 | Angka | Rata-rata, simpangan (RSD), dan f2 **dihitung server**, bukan halaman. Nilai tidak dibulatkan saat disimpan. |
 | Teks | Teks dari server ditampilkan sebagai teks biasa (tidak ada HTML mentah yang dijalankan). |
@@ -53,47 +53,50 @@ Kunci lama `f2l`, `kl`, `nl`, `beda`, `beda_resmi` dan jenis temuan `beda_l4` **
 
 Sumber tunggal: `server/authz.js` (dipakai server dan tes). Kolom: tanpa login, lalu tiap peran. **ya** = lolos pemeriksaan peran (isi permintaan tetap divalidasi: 400, 404, 409 dan seterusnya). **403** = ditolak karena peran. Tes `tests/17_f10_akun.test.js` menjalankan setiap baris untuk empat keadaan (tanpa login, pembaca, penulis, admin) dan membandingkan tabel ini dengan kode.
 
-| Permintaan | Tanpa login | pembaca | penulis | admin | Peran minimum |
-|---|---|---|---|---|---|
-| `GET /api/me` | 401 | ya | ya | ya | semua yang sudah masuk |
-| `POST /api/auth/logout` | 401 | ya | ya | ya | semua yang sudah masuk |
-| `POST /api/auth/password` | 401 | ya | ya | ya | semua yang sudah masuk |
-| `PUT /api/me/analyst` | 401 | ya | ya | ya | semua yang sudah masuk |
-| `GET /api/products` | 401 | ya | ya | ya | pembaca ke atas |
-| `GET /api/products/{id}` | 401 | ya | ya | ya | pembaca ke atas |
-| `GET /api/products/{id}/dashboard` | 401 | ya | ya | ya | pembaca ke atas |
-| `GET /api/products/{id}/export` | 401 | ya | ya | ya | pembaca ke atas |
-| `GET /api/compiles` | 401 | ya | ya | ya | pembaca ke atas |
-| `GET /api/compiles/{id}` | 401 | ya | ya | ya | pembaca ke atas |
-| `GET /api/compiles/{id}/data` | 401 | ya | ya | ya | pembaca ke atas |
-| `GET /api/compiles/{id}/export` | 401 | ya | ya | ya | pembaca ke atas |
-| `GET /api/compiles/match` | 401 | 403 | ya | ya | penulis ke atas |
-| `GET /api/products/match` | 401 | 403 | ya | ya | penulis ke atas |
-| `GET /api/compiles/{id}/removed` | 401 | 403 | ya | ya | penulis ke atas |
-| `GET /api/runs/{id}/audit` | 401 | 403 | ya | ya | penulis ke atas |
-| `GET /api/imports/{id}/report` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/products` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/products/{id}/runs/preview` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/products/{id}/runs` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/compiles` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/compiles/{id}/aliases` | 401 | 403 | ya | ya | penulis ke atas |
-| `PATCH /api/runs/{id}` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/runs/{id}/delete` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/runs/{id}/restore` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/imports/xlsx` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/imports` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/ingest/preview` | 401 | 403 | ya | ya | penulis ke atas |
-| `POST /api/ingest/commit` | 401 | 403 | ya | ya | penulis ke atas |
-| `GET /api/record/tables` | 401 | ya | ya | ya | semua peran (tabel khusus admin tidak ikut daftar bagi non-admin) |
-| `GET /api/record/tables/compile` | 401 | ya | ya | ya | semua peran; berlaku untuk tiap tabel `{table}`; tabel khusus admin = 403 bagi non-admin (di dalam penangan) |
-| `GET /api/record/tables/compile/csv` | 401 | ya | ya | ya | semua peran; sama dengan di atas |
-| `POST /api/record/tables/compile/rows` | 401 | 403 | ya | ya | penulis ke atas; hanya tabel master yang diizinkan (di dalam penangan: tabel hanya baca = 403) |
-| `PATCH /api/record/tables/compile/rows/{id}` | 401 | 403 | ya | ya | penulis ke atas; hanya kolom daftar putih |
-| `POST /api/record/tables/run/rows/{id}/delete` | 401 | 403 | ya | ya | penulis ke atas; hanya `run` (hapus lunak) |
-| `POST /api/record/tables/run/rows/{id}/restore` | 401 | 403 | ya | ya | penulis ke atas; hanya `run` |
-| `GET /api/admin/users` | 401 | 403 | 403 | ya | admin ke atas |
-| `POST /api/admin/users` | 401 | 403 | 403 | ya | admin ke atas (lolos pemeriksaan peran), TETAPI pembuatan akun lewat API dinonaktifkan: admin pun dijawab `403` kecuali env `UDT_ALLOW_ACCOUNT_CREATE=1` (tidak diset di produksi; F12). Bukan jalur kerja. |
-| `PATCH /api/admin/users/{id}` | 401 | 403 | 403 | ya | admin ke atas |
+| Permintaan | Tanpa login | pembaca | formdev | andev | admin | Peran minimum |
+|---|---|---|---|---|---|---|
+| `GET /api/me` | 401 | ya | ya | ya | ya | semua yang sudah masuk |
+| `POST /api/auth/logout` | 401 | ya | ya | ya | ya | semua yang sudah masuk |
+| `POST /api/auth/password` | 401 | ya | ya | ya | ya | semua yang sudah masuk |
+| `PUT /api/me/analyst` | 401 | ya | ya | ya | ya | semua yang sudah masuk |
+| `GET /api/products` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/products/{id}` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/products/{id}/dashboard` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/products/{id}/export` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/products/{id}/approvals` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/products/{id}/approvals/history` | 401 | 403 | 403 | ya | ya | andev ke atas (Studio/approval) |
+| `POST /api/products/{id}/approvals` | 401 | 403 | 403 | ya | ya | andev ke atas (Studio/approval) |
+| `GET /api/compiles` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/compiles/{id}` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/compiles/{id}/data` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/compiles/{id}/export` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/compiles/match` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `GET /api/products/match` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `GET /api/compiles/{id}/removed` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `GET /api/runs/{id}/audit` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `GET /api/imports/{id}/report` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/products` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/products/{id}/runs/preview` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/products/{id}/runs` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/compiles` | 401 | 403 | 403 | ya | ya | andev ke atas (Studio/approval) |
+| `POST /api/compiles/{id}/aliases` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `PATCH /api/runs/{id}` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/runs/{id}/delete` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/runs/{id}/restore` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/imports/xlsx` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/imports` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/ingest/preview` | 401 | 403 | 403 | ya | ya | andev ke atas (Studio/approval) |
+| `POST /api/ingest/commit` | 401 | 403 | 403 | ya | ya | andev ke atas (Studio/approval) |
+| `GET /api/record/tables` | 401 | ya | ya | ya | ya | semua peran (tabel khusus admin tidak ikut daftar bagi non-admin) |
+| `GET /api/record/tables/compile` | 401 | ya | ya | ya | ya | semua peran; berlaku untuk tiap tabel `{table}`; tabel khusus admin = 403 bagi non-admin (di dalam penangan) |
+| `GET /api/record/tables/compile/csv` | 401 | ya | ya | ya | ya | semua peran; sama dengan di atas |
+| `POST /api/record/tables/compile/rows` | 401 | 403 | 403 | 403 | ya | hanya admin; hanya tabel master yang diizinkan (di dalam penangan: tabel hanya baca = 403) |
+| `PATCH /api/record/tables/compile/rows/{id}` | 401 | 403 | 403 | 403 | ya | hanya admin; hanya kolom daftar putih |
+| `POST /api/record/tables/run/rows/{id}/delete` | 401 | 403 | 403 | 403 | ya | hanya admin; hanya `run` (hapus lunak) |
+| `POST /api/record/tables/run/rows/{id}/restore` | 401 | 403 | 403 | 403 | ya | hanya admin; hanya `run` |
+| `GET /api/admin/users` | 401 | 403 | 403 | 403 | ya | admin ke atas |
+| `POST /api/admin/users` | 401 | 403 | 403 | 403 | ya | admin ke atas (lolos pemeriksaan peran), TETAPI pembuatan akun lewat API dinonaktifkan: admin pun dijawab `403` kecuali env `UDT_ALLOW_ACCOUNT_CREATE=1` (tidak diset di produksi; F12). Bukan jalur kerja. |
+| `PATCH /api/admin/users/{id}` | 401 | 403 | 403 | 403 | ya | admin ke atas |
 
 Catatan: pratinjau (`.../runs/preview`, `/api/ingest/preview`, impor `?dry=1`) tidak menulis, tetapi tetap hanya untuk penulis ke atas karena bagian dari alur menulis. Jejak perubahan run, daftar run terhapus, kandidat kunci produk, dan laporan impor juga penulis ke atas (data pengelolaan, bukan dashboard).
 
@@ -136,6 +139,20 @@ Contoh `POST /api/auth/login` dengan kata sandi salah (`401`) dan benar (`200`):
   "request_id": "…"
 }
 ```
+
+### 3.0a Hak halaman dan status approval (F27)
+
+**Hak halaman** (server menolak, menu juga disembunyikan): `/studio` dan `/studio-app` = andev dan admin (formdev dan pembaca: `403`); `/architecture`, `/architecture/*` dan `/architecture/erd-relasi` = **hanya admin** (`403` untuk peran lain); `/record` dibaca semua peran yang sudah masuk, tetapi menambah/mengubah data master (`/api/record/...` POST/PATCH) **hanya admin**; panel Pengguna (`/api/admin/users`) hanya admin. `/vendor` dan `/studio-ext` tidak diubah.
+
+**Status approval** (granularitas: batch + varian per produk). Tiga kondisi: `belum` (Belum diverifikasi) -> `terverifikasi` (Terverifikasi (AD Lead Scientist)) -> `disetujui` (Disetujui (AD Manager)).
+
+| Permintaan | Siapa boleh | Isian | Jawaban |
+|---|---|---|---|
+| `GET /api/products/{id}/approvals` | semua yang sudah masuk | - | `approvals`: daftar `{batch_no, variant, status, status_at, last_action, officer_name, officer_title, last_note}` untuk batch yang pernah punya catatan (selebihnya = `belum`). Pembaca/formdev hanya melihat ini (lencana + catatan terakhir). |
+| `GET /api/products/{id}/approvals/history?batch=&variant=` | andev, admin | - | `{status, history[]}` terbaru dulu: `action`, `from_status`, `to_status`, `officer_name`, `officer_title`, `note`, `account` (akun penindak), `at`. Tidak ada kolom lain. |
+| `POST /api/products/{id}/approvals` | andev (verifikasi, setujui, batal); admin (hanya batal) | `batch`, `variant` (boleh kosong), `action` = `verifikasi` \| `setujui` \| `batal`, `officer_name` (wajib diketik, 2 sampai 80), `note` (opsional; **wajib** untuk `batal`) | `200` + `{batch, variant, status}`. `409`: verifikasi bila bukan `belum`; setujui bila belum `terverifikasi`; batal bila sudah `belum`. `403`: peran tidak boleh. `404`: batch/varian tidak ada pada produk. Batal mengembalikan ke `belum`. |
+
+**Aturan integritas (di basis data, pemicu migrasi 0010):** bila data run batch itu diubah (is_valid, alasan, catatan, varian, peran), dihapus, dipulihkan, ditimpa, ditambah run baru, atau ditambah perbandingan SESUDAH verifikasi/approval, status otomatis kembali `belum` dengan catatan otomatis `data berubah` (action `reset_otomatis`, tanpa pejabat/akun; riwayat tetap). **Keterbatasan:** akun Andev bersama, jadi kewenangan Lead Scientist/Manager tidak dapat dibuktikan dari akun; yang tercatat adalah nama yang diketik + jabatan + akun penindak + waktu (dialog menyatakan: 'dicatat atas nama yang diketik'). Approval tidak ikut di ekspor Report/Summary; tampil di dashboard dan cetak (lencana). Riwayat append-only; peran aplikasi tidak punya DELETE/UPDATE pada riwayat.
 
 ### 3.2 Daftar produk dan keterangan produk
 

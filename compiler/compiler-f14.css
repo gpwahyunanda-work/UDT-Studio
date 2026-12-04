@@ -25,7 +25,7 @@
 
 /* ---- matriks: kolom = 44 | batch | N medium (lebar tetap), tabular ---- */
 #matrix{--mc:4;min-width:0!important;font-variant-numeric:tabular-nums}
-#matrix .rw{padding-right:10px;display:grid;grid-template-columns:44px minmax(150px,1fr) repeat(var(--mc),minmax(64px,76px)) 28px var(--axw,72px);align-items:center;min-height:52px}
+#matrix .rw{padding-right:10px;display:grid;grid-template-columns:44px minmax(150px,1fr) repeat(var(--mc),minmax(64px,76px)) 28px var(--axw,72px) var(--apw,190px);align-items:center;min-height:52px}
 #matrix .bcell{padding:4px 8px 4px 0;min-width:0}
 #matrix .bname{display:flex;align-items:center;gap:7px}
 #matrix .bcode{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -35,12 +35,19 @@
 #matrix .flagc{display:flex;align-items:center;justify-content:center}
 #matrix .actc{display:flex;align-items:center;justify-content:flex-end}
 #matrix .rw.hd{align-items:center}
-#matrix .rw.hd>[role=columnheader]:last-child{text-align:right}
+#matrix .rw.hd>[role=columnheader]:nth-last-child(2){text-align:right}
+#matrix .rw.hd>[role=columnheader]:last-child{text-align:left;padding-left:12px}
+#matrix .apc{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:4px 0 4px 12px;min-width:0}
+.apb{display:inline-block;font-size:12px;font-weight:600;border-radius:var(--pharos-radius);padding:2px 8px;line-height:1.3;border:1px solid var(--pharos-control);background:var(--pharos-gray);color:var(--pharos-ink)}
+.apb.ap-terverifikasi{background:var(--pharos-blue-tint);border-color:var(--pharos-blue);color:var(--pharos-blue-dark)}
+.apb.ap-disetujui{background:var(--pharos-green-tint);border-color:var(--pharos-green-text);color:var(--pharos-green-text)}
+.apn{font-size:11.5px;color:var(--pharos-muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ap-btn{min-height:32px;padding:0 10px}
 .sr{position:absolute;left:-9999px}
 .cell.k-pend{font-weight:600;font-size:13px}
 .split.wide{grid-template-columns:minmax(0,1fr)!important}
 .split.wide #leftCard{position:static!important;max-height:none!important}
-.split.wide #matrix .rw{grid-template-columns:44px minmax(220px,1.2fr) repeat(var(--mc),minmax(84px,1fr)) 36px var(--axw,84px)}
+.split.wide #matrix .rw{grid-template-columns:44px minmax(220px,1.2fr) repeat(var(--mc),minmax(84px,1fr)) 36px var(--axw,84px) var(--apw,200px)}
 #matrix .rw.hd{align-items:end;padding-bottom:2px}
 #matrix .rw.hd>[role=columnheader]{padding:8px 0;text-align:center;line-height:1.25}
 #matrix .rw.hd>[role=columnheader]:nth-child(2){text-align:left;padding-left:21px}

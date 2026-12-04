@@ -34,7 +34,7 @@ export class Client {
 // F10: akun per orang. Pembantu membuat akun uji lewat server/accounts.js (peran udt_app, bukan pemilik) dan masuk dengan email + kata sandi.
 export const slug = (n) => String(n).toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 export const emailOf = (name) => `${slug(name)}@uji.test`;
-export async function ensureUser(name, role = 'penulis', password = TEST_PASSWORD) {
+export async function ensureUser(name, role = 'andev', password = TEST_PASSWORD) {
   const email = emailOf(name);
   if ((await query('SELECT 1 FROM app_user WHERE lower(email)=$1', [email])).rowCount) return email;
   await tx(async (db) => { await createUser(db, { email, displayName: name, role, password }); });
@@ -48,6 +48,7 @@ export async function loginAs(name, role, ip, password = TEST_PASSWORD) {
   if (l.status !== 200) throw new Error('login uji gagal: ' + l.status);
   c.email = email; c.analyst = name; return c;
 }
-export const loggedIn = (name = 'Analis Uji', ip) => loginAs(name || 'Analis Uji', 'penulis', ip);
+export const loggedIn = (name = 'Analis Uji', ip) => loginAs(name || 'Analis Uji', 'andev', ip);   // F27: andev = superset (Studio + Compiler); formdev lewat formdevLoggedIn
 export const readerLoggedIn = (ip) => loginAs('Pembaca Uji', 'pembaca', ip, READER_PASSWORD);
 export const adminLoggedIn = (ip) => loginAs('Admin Uji', 'admin', ip);
+export const formdevLoggedIn = (ip) => loginAs('Formdev Uji', 'formdev', ip);

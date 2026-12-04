@@ -1,4 +1,4 @@
-/* F15: /record: penelusur tabel (baca, semua peran) + penyunting terkontrol (penulis/admin). Semua data masuk ke DOM lewat textContent (tidak ada innerHTML dari data).
+/* F15: /record: penelusur tabel (baca, semua peran) + penyunting terkontrol (admin). Semua data masuk ke DOM lewat textContent (tidak ada innerHTML dari data).
    Keadaan tampilan disimpan di hash URL: #t=tabel&p=2&q=cari&s=kolom&d=asc&f.kolom=teks&fx.kolom=persis (tautan lompat FK memakai fx). */
 (function () {
   'use strict';

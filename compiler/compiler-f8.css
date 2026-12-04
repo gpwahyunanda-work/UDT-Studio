@@ -64,7 +64,8 @@
   .rw{min-height:0;height:34px}.rw.hd,.rw.pin{height:auto}.cell{height:22px}
   #matrix .rw>[role=cell]{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   #matrix .rw.pin>[role=cell]{white-space:normal}
-  #matrix{min-width:0!important}
+  #matrix{min-width:0!important;--apw:130px}
+  .apb{font-size:9px;padding:0 4px}.apn{font-size:8px}
   #matrix [role=cell]:nth-child(2){display:flex!important;align-items:center;gap:8px;padding-top:2px!important;padding-bottom:2px!important}
   #matrix [role=cell]:nth-child(2)>div:last-child{padding-left:0!important}
   #dashboard section{break-inside:avoid}

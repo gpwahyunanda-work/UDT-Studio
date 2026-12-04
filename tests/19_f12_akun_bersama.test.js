@@ -1,4 +1,4 @@
-// F12: tiga akun bersama (Formdev, Andev = penulis; Admin = admin) lewat seed-env, masuk email ATAU username, nama analis DIKETIK, tanpa kunci per identitas saja.
+// F12: tiga akun bersama (Formdev = formdev, Andev = andev; Admin = admin) lewat seed-env, masuk email ATAU username, nama analis DIKETIK, tanpa kunci per identitas saja.
 // Tidak ada kata sandi tertanam: semua dibuat acak saat uji dan ditulis ke berkas sementara di luar repo.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,13 +39,13 @@ before(async () => {
 });
 after(async () => { Object.assign(console, orig); await db.drop(); });
 
-test('seed-env: tiga akun dibuat (Formdev, Andev = penulis; Admin = admin), tanpa sandi sementara, hanya email dan peran dicetak, kata sandi tidak pernah tampil', async () => {
+test('seed-env: tiga akun dibuat (Formdev = formdev, Andev = andev; Admin = admin), tanpa sandi sementara, hanya email dan peran dicetak, kata sandi tidak pernah tampil', async () => {
   assert.equal(seedOut.status, 0, seedOut.stderr);
   const t = seedOut.stdout + seedOut.stderr;
   for (const p of Object.values(PW)) assert.ok(!t.includes(p), 'kata sandi tidak boleh tercetak');
-  assert.match(seedOut.stdout, /dibuat: Formdev <formdev@pharos\.test> peran penulis/); assert.match(seedOut.stdout, /dibuat: Andev <andev@pharos\.test> peran penulis/); assert.match(seedOut.stdout, /dibuat: Admin <admin@pharos\.test> peran admin/);
+  assert.match(seedOut.stdout, /dibuat: Formdev <formdev@pharos\.test> peran formdev/); assert.match(seedOut.stdout, /dibuat: Andev <andev@pharos\.test> peran andev/); assert.match(seedOut.stdout, /dibuat: Admin <admin@pharos\.test> peran admin/);
   const r = (await db.owner.query("SELECT display_name, role, must_change_password, is_active, username, password_hash FROM app_user WHERE NOT is_system ORDER BY display_name")).rows;
-  assert.deepEqual(r.map((x) => [x.display_name, x.role, x.must_change_password, x.is_active]), [['Admin', 'admin', false, true], ['Andev', 'penulis', false, true], ['Formdev', 'penulis', false, true]]);
+  assert.deepEqual(r.map((x) => [x.display_name, x.role, x.must_change_password, x.is_active]), [['Admin', 'admin', false, true], ['Andev', 'andev', false, true], ['Formdev', 'formdev', false, true]]);
   for (const x of r) assert.match(x.password_hash, /^scrypt\$32768\$8\$3\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
 });
 
@@ -83,7 +83,7 @@ test('seed-env idempoten: jalan ulang memperbarui kata sandi (hash baru, sesi la
 });
 
 test('Masuk: email ATAU username, tanpa beda huruf besar-kecil; peran benar; galat generik sama untuk salah/tak dikenal', async () => {
-  for (const [id, role, name] of [['FORMDEV@pharos.test', 'penulis', 'Formdev'], ['form.dev', 'penulis', 'Formdev'], ['FORM.DEV', 'penulis', 'Formdev'], ['Andev@Pharos.Test', 'penulis', 'Andev'], ['an.dev', 'penulis', 'Andev'], ['adm.in', 'admin', 'Admin'], ['ADMIN@pharos.test', 'admin', 'Admin']]) {
+  for (const [id, role, name] of [['FORMDEV@pharos.test', 'formdev', 'Formdev'], ['form.dev', 'formdev', 'Formdev'], ['FORM.DEV', 'formdev', 'Formdev'], ['Andev@Pharos.Test', 'andev', 'Andev'], ['an.dev', 'andev', 'Andev'], ['adm.in', 'admin', 'Admin'], ['ADMIN@pharos.test', 'admin', 'Admin']]) {
     const c = new Client('10.30.1.1'); const pw = PW[name === 'Formdev' ? 'FORMULATION' : name === 'Andev' ? 'ANDEV' : 'ADMIN'];
     const l = await login(c, id, pw); assert.equal(l.status, 200, id); assert.equal(l.json.role, role); assert.equal(l.json.must_change_password, false);
     assert.equal((await c.get('/api/me')).json.display_name, name);
@@ -125,7 +125,8 @@ test('Nama analis DIKETIK: validator 2-80 karakter, bukan hanya spasi, tanpa kar
 });
 
 test('Nama analis kosong/tidak valid = 400 pada SEMUA tulis (simpan run, ubah, hapus, pulihkan, impor xlsx/JSON, ingest commit, buat produk, alias); pratinjau dan dry tidak menuntut; tidak ada yang tersimpan', async () => {
-  const w = new Client('10.30.5.1'); assert.equal((await login(w, 'form.dev', PW.FORMULATION)).status, 200);   // sengaja tanpa w.analyst
+  const w = new Client('10.30.5.1'); assert.equal((await login(w, 'form.dev', PW.FORMULATION)).status, 200);
+  const wa = new Client('10.30.5.2'); assert.equal((await login(wa, 'an.dev', PW.ANDEV)).status, 200);   // F27: /api/compiles dan /api/ingest/* hanya andev   // sengaja tanpa w.analyst
   const cnt = async () => JSON.stringify((await db.owner.query('SELECT (SELECT count(*) FROM compile)::int c, (SELECT count(*) FROM run)::int r, (SELECT count(*) FROM audit_event WHERE action<>\'user_create\')::int a, (SELECT count(*) FROM analyst)::int n')).rows[0]);
   const base = await cnt();
   const uuid = '11111111-1111-4111-8111-111111111111';
@@ -137,7 +138,7 @@ test('Nama analis kosong/tidak valid = 400 pada SEMUA tulis (simpan run, ubah, h
   ];
   for (const [m, p, b] of calls) {
     for (const bad of [undefined, '', '   ', 'A', 'Ab\u0000c', 'x'.repeat(81)]) {
-      const r = await w.call(m, p, bad === undefined ? b : { ...b, analyst_name: bad }, { analyst: null });
+      const r = await (p === '/api/compiles' || p.startsWith('/api/ingest') ? wa : w).call(m, p, bad === undefined ? b : { ...b, analyst_name: bad }, { analyst: null });
       assert.equal(r.status, 400, `${m} ${p} nama=${JSON.stringify(bad)} -> ${r.status} ${JSON.stringify(r.json)}`); assert.match(r.json.error, /Nama analis|Masukan tidak valid/);   // NUL ditolak pembaca JSON lebih dulu
     }
   }
@@ -152,8 +153,8 @@ test('Nama diketik tercatat: audit memuat AKUN (user_id Formdev/Andev) DAN nama 
   const f = new Client('10.30.6.1'); assert.equal((await login(f, 'form.dev', PW.FORMULATION)).status, 200);
   const a = new Client('10.30.6.2'); assert.equal((await login(a, 'an.dev', PW.ANDEV)).status, 200);
   const mk = (n) => ({ product_name: 'Produk F12 ' + n, strength: '5 mg', dosage_form: 'Tablet' });
-  const p1 = await f.post('/api/compiles', { ...mk('A'), analyst_name: '  Siti   Aminah ' }, { analyst: undefined }); assert.equal(p1.status, 201, JSON.stringify(p1.json));
-  const p2 = await f.post('/api/compiles', { ...mk('B'), analyst_name: 'Budi Santoso' }); assert.equal(p2.status, 201);
+  const p1 = await f.post('/api/products', { ...mk('A'), analyst_name: '  Siti   Aminah ' }, { analyst: undefined }); assert.equal(p1.status, 201, JSON.stringify(p1.json));
+  const p2 = await f.post('/api/products', { ...mk('B'), analyst_name: 'Budi Santoso' }); assert.equal(p2.status, 201);
   const p3 = await a.post('/api/compiles', { ...mk('C'), analyst_name: 'Siti Aminah' }); assert.equal(p3.status, 201);
   const ev = (id) => db.owner.query("SELECT a.name, u.display_name AS account FROM audit_event e JOIN analyst a USING (analyst_id) JOIN app_user u ON u.user_id=e.user_id WHERE e.action='compile_create' AND e.entity_id=$1", [id]);
   assert.deepEqual((await ev(p1.json.compile_id)).rows, [{ name: 'Siti Aminah', account: 'Formdev' }]);
@@ -190,7 +191,7 @@ test('Panel Pengguna: admin punya akses; non-admin 403; TIDAK ada jalan membuat 
   assert.equal((await wr.get('/api/admin/users')).status, 403);
   const users = (await adm.get('/api/admin/users')).json.users; assert.deepEqual(users.map((u) => u.display_name).sort(), ['Admin', 'Andev', 'Formdev']);
   const saved = process.env.UDT_ALLOW_ACCOUNT_CREATE; delete process.env.UDT_ALLOW_ACCOUNT_CREATE;
-  try { const r = await adm.post('/api/admin/users', { email: 'baru@pharos.test', display_name: 'Orang Baru', role: 'penulis' }); assert.equal(r.status, 403); assert.match(r.json.error, /dinonaktifkan/); assert.equal((await adm.get('/api/admin/users')).json.users.length, 3); }
+  try { const r = await adm.post('/api/admin/users', { email: 'baru@pharos.test', display_name: 'Orang Baru', role: 'formdev' }); assert.equal(r.status, 403); assert.match(r.json.error, /dinonaktifkan/); assert.equal((await adm.get('/api/admin/users')).json.users.length, 3); }
   finally { process.env.UDT_ALLOW_ACCOUNT_CREATE = saved; }
   // admin menyetel ulang kata sandi akun lain (tetap dipakai): sementara, wajib ganti, sesi akun itu mati
   const fid = users.find((u) => u.display_name === 'Formdev').user_id;

@@ -83,7 +83,7 @@ export function tableOf(name, role) {
 }
 
 export function describe(t, role) {
-  const w = WRITE[t.name], canWrite = role === 'penulis' || role === 'admin';
+  const w = WRITE[t.name], canWrite = role === 'admin';   // F27: ubah/tambah data master hanya admin
   const fk = (n) => { const x = t.fk[n]; return x ? { table: x.split('.')[0], col: x.split('.')[1] } : null; };
   return {
     name: t.name, label: t.label, group: t.group, admin_only: !!t.admin, pk: t.pk, default_dir: t.dir,

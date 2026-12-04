@@ -132,13 +132,13 @@
     ensureSession(body).then(function (ok) { if (ok) form(st, body, close); });
   }
 
-  // F10: Studio hanya terbuka setelah masuk (gerbang server). Di sini hanya memastikan peran boleh mengirim: penulis dan admin.
-  var canSend = function (r) { return r.status === 200 && (r.body.role === 'penulis' || r.body.role === 'admin'); };
+  // F10: Studio hanya terbuka setelah masuk (gerbang server). Di sini hanya memastikan peran boleh mengirim: andev dan admin.
+  var canSend = function (r) { return r.status === 200 && (r.body.role === 'andev' || r.body.role === 'admin'); };
   function ensureSession(body) {
     var msg = function (t) { body.appendChild(el('p', { 'class': 'udtx-err', role: 'alert', text: t })); return false; };
     return api('GET', '/api/me').then(function (r) {
       if (canSend(r)) return true;
-      if (r.status === 200) return msg('Akun Anda berperan pembaca. Hanya penulis dan admin yang boleh mengirim ke Compiler.');
+      if (r.status === 200) return msg('Akun Anda tidak boleh mengirim ke Compiler. Hanya Andev dan admin yang boleh.');
       return msg('Sesi habis. Muat ulang halaman untuk masuk lagi.');
     }).catch(function () { return msg('Server Compiler tidak terjangkau. Coba kirim lagi nanti.'); });
   }
@@ -261,7 +261,7 @@
     el('p', { 'class': 'muted small', text: 'Hasil dikirim ke Compiler. Unduh Excel/CSV dari Compiler.' }),
     el('div', { 'class': 'row', style: 'gap:10px;flex-wrap:wrap;align-items:center' }, [btn, el('a', { href: '/compiler', target: '_blank', rel: 'noopener', 'class': 'link', text: 'Buka Compiler' })])
   ]);
-  card.hidden = true;   // tombol hanya untuk penulis ke atas; pembaca tidak melihat kartu ini
+  card.hidden = true;   // tombol hanya untuk andev dan admin; peran lain tidak melihat kartu ini
   var nav = p5.querySelector('.nav');
   if (nav) p5.insertBefore(card, nav); else p5.appendChild(card);
   api('GET', '/api/me').then(function (r) { if (canSend(r)) card.hidden = false; }).catch(function () { /* tetap tersembunyi */ });

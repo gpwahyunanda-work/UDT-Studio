@@ -13,6 +13,7 @@ import { patchRun, removeRun, restoreRun, runAudit, removedRuns } from './runs.j
 import { buildXlsx, buildDelimited } from './export.js';
 import { buildCalcReportZip, buildSummaryXlsx } from './exportTemplates.js';
 import { routeRecord } from './record.js';
+import { listApprovals, approvalHistory, applyApproval } from './approvals.js';
 import { readXlsxTabs } from './import/xlsxReader.js';
 import { readWorkbook } from './import/sheetReader.js';
 import { classifyUpload, unsupportedMessage, parseCalculation } from './import/udtReport.js';
@@ -117,7 +118,7 @@ export async function handle(req) {
     if (min === null) throw new HttpError(404, 'Tidak ditemukan');
     const SELF = ['/api/me', '/api/auth/logout', '/api/auth/password'];
     if (me.must_change_password && !SELF.includes(path)) throw new HttpError(403, 'Ganti kata sandi sementara dulu', { must_change_password: true });
-    if (!allowed(me.role, min)) throw new HttpError(403, min === 'admin' ? 'Hanya admin' : 'Peran Anda tidak boleh menulis data');
+    if (!allowed(me.role, min)) throw new HttpError(403, min === 'admin' ? 'Hanya admin' : min === 'andev' ? 'Hanya Andev (atau admin) yang boleh melakukan ini' : 'Peran Anda tidak boleh menulis data');
     const role = me.role;
     // F12: nama analis/pemeriksa DIKETIK pengguna pada tiap simpan/impor/ubah/hapus (tidak lagi diambil dari akun). Audit mencatat akun (user_id) DAN nama yang diketik (analyst_id).
         const noName = (b) => { const { analyst_name, ...rest } = b; return rest; };
@@ -155,6 +156,16 @@ export async function handle(req) {
     if (path.startsWith('/api/record/')) {
       const rr = await routeRecord({ method, path, url, role, me, query, tx, readJson: () => readJson(req), requestId, ipHash: ipH });
       if (rr) return rr.raw !== undefined ? new Response(rr.raw, { status: rr.status, headers: { ...SEC, ...rr.headers } }) : json(rr.status, rr.body);
+    }
+
+    // ---- F27: status approval per batch (docs/KONTRAK_API_COMPILER.md bagian Approval) ----
+    let ap;
+    if ((ap = /^\/api\/products\/(\d+)\/approvals(\/history)?$/.exec(path))) {
+      const cid = Number(ap[1]);
+      if (!(await query('SELECT 1 FROM compile WHERE compile_id=$1', [cid])).rowCount) throw new HttpError(404, 'Produk tidak ditemukan');
+      if (method === 'GET' && !ap[2]) return json(200, await listApprovals(query, cid));
+      if (method === 'GET') return json(200, await approvalHistory(query, cid, url.searchParams.get('batch') || '', url.searchParams.get('variant') || ''));
+      if (method === 'POST') { const ab = await readJson(req); return json(200, await tx((db) => applyApproval(db, { compileId: cid, body: ab, role, userId: me.user_id }))); }
     }
 
     // ---- F6: kontrak Compiler (docs/KONTRAK_API_COMPILER.md). /api/compiles/* tetap ada (Studio dan alat lama). ----

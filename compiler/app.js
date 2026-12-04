@@ -104,7 +104,7 @@ function okAna() {   // nama analis wajib diketik (2 sampai 80 karakter); disimp
   anaStore(v); return Promise.resolve({ status: 200, j: {} });
 }
 
-function isWriter() { return ME && (ME.role === 'penulis' || ME.role === 'admin'); }
+function isWriter() { return ME && (ME.role === 'formdev' || ME.role === 'andev' || ME.role === 'penulis' || ME.role === 'admin'); }   // F27: formdev, andev, admin (penulis = peran lama)
 function isAdmin() { return ME && ME.role === 'admin'; }
 function boot() {
   api('GET', '/api/me').then(function (r) {
@@ -131,6 +131,7 @@ $('prodPick').addEventListener('change', function () { selectProduct(Number($('p
 
 function selectProduct(id) {
   PID = id; try { sessionStorage.setItem('udt_prod', String(id)); } catch (x) { /* abaikan */ }
+  loadAppr().then(function () { if (D) render(); });
   st.sel = []; st.q = ''; st.month = ''; st.fresh = null; $('q').value = '';
   return Promise.all([api('GET', '/api/products/' + id + '/dashboard'), isWriter() ? api('GET', '/api/products/' + id) : Promise.resolve({ status: 200, j: null })]).then(function (rs) {
     if (rs[0].status !== 200) { D = null; $('dashTitle').textContent = 'Compile profil disolusi'; $('dashApi').textContent = rs[0].j.error || 'Data tidak dapat dimuat.'; route(); return; }
@@ -142,7 +143,7 @@ function selectProduct(id) {
     route();
   });
 }
-function reloadDash() { return api('GET', '/api/products/' + PID + '/dashboard').then(function (r) { if (r.status === 200) { D = r.j; rankIdx(); if (!D.comps[st.comp]) st.comp = D.comp_order[0] || null; fillMonths(); } }); }
+function reloadDash() { return Promise.all([api('GET', '/api/products/' + PID + '/dashboard'), loadAppr()]).then(function (rs) { var r = rs[0]; if (r.status === 200) { D = r.j; rankIdx(); if (!D.comps[st.comp]) st.comp = D.comp_order[0] || null; fillMonths(); } }); }
 
 // ---------- dashboard ----------
 function runBy(k) { for (var i = 0; i < D.runs.length; i++) { if (D.runs[i].key === k) return D.runs[i]; } return null; }
@@ -223,15 +224,15 @@ function render() {
   $('notice').innerHTML = noticeHtml();
   $('mxTitle').textContent = 'Matriks f2 terhadap ' + (comp ? comp.name : '–');
   var heads = D.media.map(function (m, j) { var n = 0; all.forEach(function (r) { if (cellsByKey[r.key][j].kind === 'not') n++; }); return '<div role="columnheader"><div>' + esc(m.name) + '</div><div class="' + (n > 0 ? 'sum-not' : 'sum-ok') + '" style="font-weight:400;font-size:12px">' + (m.has ? n + ' Not Similar' : 'Tanpa data') + '</div></div>'; }).join('');
-  var h = '<div role="row" class="rw hd"><div role="columnheader"><span style="position:absolute;left:-9999px">Tampilkan di grafik</span></div><div role="columnheader">Batch</div>' + heads + '<div role="columnheader"><span class="sr">Peringatan</span></div><div role="columnheader">Aksi</div></div>';
-  if (comp) h += '<div role="row" class="rw pin"><div></div><div role="cell" style="padding:6px 8px 6px 21px"><div style="font-weight:600">' + esc(comp.name) + ' <span style="font-size:12px;background:var(--pharos-ink);color:var(--pharos-white);border-radius:var(--pharos-radius);padding:1px 6px;margin-left:4px">Aktif</span></div><div style="font-size:12px;color:var(--pharos-muted)">' + esc(comp.lot) + (comp.maker ? ' \u00b7 ' + esc(comp.maker) : '') + '</div></div>' + cellsFor(cRun, false).map(cellHtml).join('') + '<div></div><div></div></div>';
-  if (other) h += '<div role="row" class="rw pin"><div></div><div role="cell" style="padding:6px 8px 6px 21px"><div style="font-weight:600">' + esc(other.name) + '</div><div style="font-size:12px;color:var(--pharos-muted)">Pembanding lain \u00b7 ' + esc(other.lot) + ' \u00b7 f2 terhadap yang aktif</div></div>' + cellsFor(oRun, false).map(cellHtml).join('') + '<div></div><div></div></div>';
+  var h = '<div role="row" class="rw hd"><div role="columnheader"><span style="position:absolute;left:-9999px">Tampilkan di grafik</span></div><div role="columnheader">Batch</div>' + heads + '<div role="columnheader"><span class="sr">Peringatan</span></div><div role="columnheader">Aksi</div><div role="columnheader">Status Approval</div></div>';
+  if (comp) h += '<div role="row" class="rw pin"><div></div><div role="cell" style="padding:6px 8px 6px 21px"><div style="font-weight:600">' + esc(comp.name) + ' <span style="font-size:12px;background:var(--pharos-ink);color:var(--pharos-white);border-radius:var(--pharos-radius);padding:1px 6px;margin-left:4px">Aktif</span></div><div style="font-size:12px;color:var(--pharos-muted)">' + esc(comp.lot) + (comp.maker ? ' \u00b7 ' + esc(comp.maker) : '') + '</div></div>' + cellsFor(cRun, false).map(cellHtml).join('') + '<div></div><div></div><div></div></div>';
+  if (other) h += '<div role="row" class="rw pin"><div></div><div role="cell" style="padding:6px 8px 6px 21px"><div style="font-weight:600">' + esc(other.name) + '</div><div style="font-size:12px;color:var(--pharos-muted)">Pembanding lain \u00b7 ' + esc(other.lot) + ' \u00b7 f2 terhadap yang aktif</div></div>' + cellsFor(oRun, false).map(cellHtml).join('') + '<div></div><div></div><div></div></div>';
   rows.forEach(function (r) {
     var on = st.sel.indexOf(r.key) >= 0, sy = sty(r.key), w = D.warn[r.key];
     h += '<div role="row" class="rw"><div role="cell"><label style="display:flex;align-items:center;justify-content:center;width:44px;height:48px;cursor:pointer"><input type="checkbox" data-key="' + esc(r.key) + '"' + (on ? ' checked' : '') + ' aria-label="Tampilkan ' + esc(r.key) + ' pada grafik" style="width:18px;height:18px;margin:0;cursor:pointer"></label></div>' +
       '<div role="cell" class="bcell"><div class="bname"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="' + (on ? shapePath(sy.shape, 7, 7, 4.2) : '') + '" fill="' + (on ? sy.color : 'transparent') + '"/></svg><span class="bcode">' + esc(r.code) + '</span></div>' + (r.variant ? '<div class="bvar"><span class="vchip">' + esc(r.variant) + '</span></div>' : '') + '<div class="bdate">' + (r.date ? fdate(r.date) : 'tanggal kosong') + '</div></div>' + cellsByKey[r.key].map(cellHtml).join('') +
       '<div role="cell" class="flagc">' + (w ? '<span title="' + esc(w) + '" style="display:inline-flex">' + WARN + '</span>' : '') + '</div>' +
-      '<div role="cell" class="actc">' + (isWriter() ? '<button type="button" class="btn-s mg-btn" data-manage="' + esc(r.key) + '" aria-label="Kelola data uji ' + esc(r.key) + ' (ubah, hapus, jejak)">Kelola</button>' : '') + '</div></div>';
+      '<div role="cell" class="actc">' + (isWriter() ? '<button type="button" class="btn-s mg-btn" data-manage="' + esc(r.key) + '" aria-label="Kelola data uji ' + esc(r.key) + ' (ubah, hapus, jejak)">Kelola</button>' : '') + '</div>' + apCell(r) + '</div>';
   });
   if (!rows.length) h += '<div style="padding:18px 16px;color:var(--pharos-muted)">' + (D.runs.length ? 'Tidak ada batch yang cocok dengan pencarian.' : 'Belum ada data. Tambahkan run lewat Tambah data run.') + '</div>';
   $('matrix').innerHTML = h; $('matrix').style.setProperty('--mc', String(D.media.length)); $('matrix').style.setProperty('--axw', isWriter() ? '72px' : '0px');
@@ -458,6 +459,71 @@ function openManage(key) {
   });
   paint();
 }
+
+// ---------- F27: status approval per batch (batch + varian) ----------
+var APPR = {};
+var AP_TXT = { belum: 'Belum diverifikasi', terverifikasi: 'Terverifikasi (AD Lead Scientist)', disetujui: 'Disetujui (AD Manager)' };
+var AP_ACT = { verifikasi: 'Verifikasi (AD Lead Scientist)', setujui: 'Setujui (AD Manager)', batal: 'Batalkan status' };
+function canAppr() { return ME && (ME.role === 'andev' || ME.role === 'admin'); }
+function apKey(r) { return r.code + '\u0001' + (r.variant || ''); }
+function apInfo(r) { return APPR[apKey(r)] || { status: 'belum' }; }
+function loadAppr() {
+  return api('GET', '/api/products/' + PID + '/approvals').then(function (r) {
+    APPR = {}; if (r.status === 200) (r.j.approvals || []).forEach(function (a) { APPR[a.batch_no + '\u0001' + (a.variant || '')] = a; });
+  });
+}
+function apCell(r) {
+  var a = apInfo(r), tip = AP_TXT[a.status] + (a.officer_name && a.status !== 'belum' ? ' \u00b7 ' + a.officer_name : '') + (a.status_at ? ' \u00b7 ' + String(a.status_at).slice(0, 16).replace('T', ' ') + ' UTC' : '');
+  return '<div role="cell" class="apc"><span class="apb ap-' + esc(a.status) + '" title="' + esc(tip) + '">' + esc(AP_TXT[a.status]) + '</span>' +
+    (a.last_note ? '<span class="apn" title="' + esc(a.last_note) + '">Catatan: ' + esc(a.last_note) + '</span>' : '') +
+    (canAppr() ? '<button type="button" class="btn-s mg-btn ap-btn" data-appr="' + esc(r.key) + '" aria-label="Kelola status approval ' + esc(r.key) + '">Kelola</button>' : '') + '</div>';
+}
+function openAppr(key) {
+  var row = runBy(key); if (!row) return;
+  var cur = { msg: '', hist: null, err: '' };
+  dialog('Status approval ' + key, '<div id="apv">Memuat\u2026</div>', [{ text: 'Tutup', value: true, primary: true }]);
+  var box = $('apv');
+  function acts(status) {
+    var l = [];
+    if (ME.role === 'andev') { if (status === 'belum') l.push('verifikasi'); if (status === 'terverifikasi') l.push('setujui'); }
+    if (status !== 'belum') l.push('batal');
+    return l;
+  }
+  function paint() {
+    var a = apInfo(row), l = acts(a.status);
+    var h = (cur.msg ? '<div role="status" style="margin:0 0 10px;padding:8px 10px;border-radius:var(--pharos-radius);background:var(--pharos-blue-tint);color:var(--pharos-blue-dark);font-size:13px">' + esc(cur.msg) + '</div>' : '');
+    h += '<div style="margin:0 0 10px">Status saat ini: <span class="apb ap-' + esc(a.status) + '">' + esc(AP_TXT[a.status]) + '</span></div>';
+    h += '<div class="mg-note" style="margin:0 0 10px">Dicatat atas nama yang diketik: sistem tidak dapat membuktikan kewenangan pejabat dari akun bersama. Yang tersimpan: nama pejabat, jabatan, catatan, akun penindak, dan waktu. Bila data run batch ini berubah, dihapus, atau ditimpa, status otomatis kembali Belum diverifikasi (riwayat tetap).</div>';
+    if (l.length) {
+      h += '<label class="mg-field">Tindakan<select id="ap-act">' + l.map(function (x) { return '<option value="' + x + '">' + esc(AP_ACT[x]) + '</option>'; }).join('') + '</select></label>' +
+        '<label class="mg-field">Nama pejabat (wajib diketik)<input id="ap-name" maxlength="80" autocomplete="off"></label>' +
+        '<label class="mg-field">Catatan (wajib saat membatalkan)<textarea id="ap-note" rows="2" maxlength="1000"></textarea></label>' +
+        (cur.err ? '<div role="alert" style="color:var(--pharos-red);font-weight:600;margin:0 0 8px">' + esc(cur.err) + '</div>' : '') +
+        '<button type="button" class="btn1" data-ap="go">Simpan tindakan</button>';
+    } else h += '<div class="mg-note">Tidak ada tindakan yang tersedia untuk peran Anda pada status ini.</div>';
+    h += '<h3 style="font-size:14px;margin:14px 0 6px">Riwayat</h3>' + (cur.hist === null ? 'Memuat\u2026' : cur.hist.length ? cur.hist.map(function (e) {
+      return '<div style="padding:6px 0;border-bottom:1px solid var(--pharos-line);font-size:13px"><b>' + esc({ verifikasi: 'Verifikasi', setujui: 'Setujui', batal: 'Batalkan', reset_otomatis: 'Reset otomatis' }[e.action] || e.action) + '</b> \u2192 ' + esc(AP_TXT[e.to_status]) +
+        (e.officer_name ? ' \u00b7 ' + esc(e.officer_name) + (e.officer_title ? ' (' + esc(e.officer_title) + ')' : '') : ' \u00b7 sistem') + ' \u00b7 ' + esc(String(e.at).slice(0, 16).replace('T', ' ')) + ' UTC' + (e.account ? ' \u00b7 akun ' + esc(e.account) : '') + (e.note ? '<div class="mg-note">Catatan: ' + esc(e.note) + '</div>' : '') + '</div>';
+    }).join('') : '<div class="mg-note">Belum ada riwayat.</div>');
+    box.innerHTML = h; cur.msg = '';
+  }
+  function loadH() {
+    return api('GET', '/api/products/' + PID + '/approvals/history?batch=' + encodeURIComponent(row.code) + '&variant=' + encodeURIComponent(row.variant || '')).then(function (r) { cur.hist = r.status === 200 ? r.j.history : []; paint(); });
+  }
+  box.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-ap]'); if (!b) return;
+    var name = $('ap-name').value.trim(), note = $('ap-note').value.trim(), act = $('ap-act').value;
+    if (name.length < 2) { cur.err = 'Nama pejabat wajib diketik (minimal 2 karakter).'; paint(); return; }
+    if (act === 'batal' && !note) { cur.err = 'Catatan wajib saat membatalkan.'; paint(); return; }
+    cur.err = '';
+    api('POST', '/api/products/' + PID + '/approvals', { batch: row.code, variant: row.variant || '', action: act, officer_name: name, note: note || null }).then(function (r) {
+      if (r.status >= 400) { cur.err = (r.j.error || 'Gagal') + (r.j.details ? ': ' + r.j.details.join('; ') : ''); paint(); return; }
+      cur.msg = 'Tindakan tersimpan atas nama yang diketik.';
+      loadAppr().then(function () { render(); return loadH(); });
+    });
+  });
+  loadH();
+}
 function needAna() { return okAna().then(function (r) { return r.status === 200; }); }
 function openRemoved() {
   dialog('Run terhapus', '<div id="rmv">Memuat…</div>', [{ text: 'Tutup', value: true, primary: true }]);
@@ -487,7 +553,7 @@ function openRemoved() {
   load();
 }
 $('rmBtn').addEventListener('click', openRemoved);
-document.addEventListener('click', function (e) { var b = e.target.closest('[data-manage]'); if (b) openManage(b.getAttribute('data-manage')); });
+document.addEventListener('click', function (e) { var b = e.target.closest('[data-manage]'); if (b) openManage(b.getAttribute('data-manage')); var a = e.target.closest('[data-appr]'); if (a) openAppr(a.getAttribute('data-appr')); });
 
 // ---------- formulir tambah data ----------
 var TP = [0, 5, 10, 15, 20, 30, 45, 60], NV = 12, MAXTP = 9, previewSeq = 0, previewTimer = null, lastPrev = null, formReady = false;
@@ -846,7 +912,7 @@ function route() {
   window.scrollTo(0, 0);
 }
 // ---------- panel Pengguna (admin) ----------
-var ROLE_OPT = ['pembaca', 'penulis', 'admin'];
+var ROLE_OPT = ['pembaca', 'formdev', 'andev', 'admin'];
 function loadUsers() {
   api('GET', '/api/admin/users').then(function (r) {
     if (r.status !== 200) { $('usList').textContent = r.j.error || 'Gagal memuat.'; return; }

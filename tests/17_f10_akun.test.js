@@ -7,31 +7,31 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import pg from 'pg';
 import { createTestDb, TEST_PASSWORD, APP_PW, ADMIN } from './helpers/db.js';
-import { Client, loggedIn, readerLoggedIn, adminLoggedIn, loginAs, ensureUser, emailOf } from './helpers/http.js';
+import { Client, loggedIn, formdevLoggedIn, readerLoggedIn, adminLoggedIn, loginAs, ensureUser, emailOf } from './helpers/http.js';
 import { REPO } from './helpers/fixtures.js';
-import { RULES, ROLES, RANK } from '../server/authz.js';
+import { RULES, ROLES, allowed } from '../server/authz.js';
 import { hashPassword, verifyPassword } from '../server/auth.js';
 import { passwordProblems, tempPassword, patchUser } from '../server/accounts.js';
 import { tx } from '../server/db.js';
 import { migrate, listMigrations } from '../db/migrate.mjs';
 
 const rd = (f) => readFileSync(join(REPO, f), 'utf8');
-let db, ADM, W, R, A;
+let db, ADM, W, FD, R, A;
 const logs = [];   // semua keluaran konsol server selama tes: tidak boleh memuat rahasia
 const orig = { error: console.error, log: console.log, warn: console.warn };
 before(async () => {
   for (const k of Object.keys(orig)) console[k] = (...a) => { logs.push(a.map(String).join(' ')); };
   db = await createTestDb('f10');
-  ADM = await adminLoggedIn('10.10.0.1'); W = await loggedIn('Penulis F10', '10.10.0.2'); R = await readerLoggedIn('10.10.0.3');
+  ADM = await adminLoggedIn('10.10.0.1'); W = await loggedIn('Andev F10', '10.10.0.2'); FD = await formdevLoggedIn('10.10.0.4'); R = await readerLoggedIn('10.10.0.3');
   A = db.app;
 });
 after(async () => { Object.assign(console, orig); await db.drop(); });
 const age = (minutes) => db.owner.query("UPDATE login_attempt SET at_utc = at_utc - ($1 || ' minutes')::interval", [String(minutes)]);
 
 // ---------------- 3 + 8: matriks otorisasi (setiap endpoint x tiga peran x tanpa login) ----------------
-test('Matriks otorisasi: tiap endpoint x {tanpa login, pembaca, penulis, admin}; tanpa login 401, di bawah peran minimum 403, selebihnya lolos guard', async () => {
-  let cells = 0; const csv = ['metode,jalur,peran_minimum,tanpa_login,pembaca,penulis,admin'];
-  const byRole = { pembaca: R, penulis: W, admin: ADM };   // satu sesi per peran; logout (mencabut sesi) memakai akun segar
+test('Matriks otorisasi: tiap endpoint x {tanpa login, pembaca, formdev, andev, admin}; tanpa login 401, di bawah peran minimum 403, selebihnya lolos guard', async () => {
+  let cells = 0; const csv = ['metode,jalur,peran_minimum,tanpa_login,pembaca,formdev,andev,admin'];
+  const byRole = { pembaca: R, formdev: FD, andev: W, admin: ADM };   // satu sesi per peran; logout (mencabut sesi) memakai akun segar
   for (const [method, , min, path] of RULES) {
     const body = method === 'GET' ? undefined : {};
     const anon = await new Client('10.10.1.1').call(method, path, body); cells++;
@@ -40,7 +40,7 @@ test('Matriks otorisasi: tiap endpoint x {tanpa login, pembaca, penulis, admin};
     for (const role of ROLES) {
       const c = path === '/api/auth/logout' ? await loginAs('Logout ' + role, role, '10.10.1.5') : byRole[role];
       const r = await c.call(method, path, body); cells++; row.push(r.status);
-      const ok = min === 'any' || RANK[role] >= RANK[min];
+      const ok = allowed(role, min);
       if (ok) assert.ok(![401, 403].includes(r.status), `${role} ${method} ${path} harus lolos guard, dapat ${r.status} ${JSON.stringify(r.json)}`);
       else assert.equal(r.status, 403, `${role} ${method} ${path} harus 403, dapat ${r.status}`);
     }
@@ -59,11 +59,11 @@ test('Rute tak terdaftar: 401 tanpa login, 404 setelah masuk (bukan 500)', async
 test('Tabel peran x endpoint di KONTRAK_API_COMPILER.md = tabel kode (server/authz.js)', { skip: existsSync(join(REPO, 'docs', 'KONTRAK_API_COMPILER.md')) ? false : 'dokumen proyek di luar repo tidak ada' }, () => {
   const k = readFileSync(join(REPO, 'docs', 'KONTRAK_API_COMPILER.md'), 'utf8');
   const sec = k.slice(k.indexOf('### 3.0'), k.indexOf('### 3.1 ')), rows = sec.split('\n').filter((l) => /^\| `(GET|POST|PUT|PATCH)/.test(l));
-  const doc = new Map(rows.map((l) => { const c = l.split('|').map((x) => x.trim()); return [c[1].replace(/`/g, ''), c.slice(2, 6)]; }));
+  const doc = new Map(rows.map((l) => { const c = l.split('|').map((x) => x.trim()); return [c[1].replace(/`/g, ''), c.slice(2, 7)]; }));
   for (const [m, , min, path] of RULES) {
     const row = doc.get(`${m} ${path.replace(/\/\d+(?=\/|$)/g, '/{id}')}`);
     assert.ok(row, `baris dokumen untuk ${m} ${path}`);
-    assert.deepEqual(row, ['401', ...ROLES.map((r) => (min === 'any' || RANK[r] >= RANK[min] ? 'ya' : '403'))], `${m} ${path}`);
+    assert.deepEqual(row, ['401', ...ROLES.map((r) => (allowed(r, min) ? 'ya' : '403'))], `${m} ${path}`);
   }
   assert.equal(doc.size, RULES.length, 'dokumen tidak punya baris lebih');
 });
@@ -82,7 +82,7 @@ test('Kebijakan kata sandi: min 12, bukan email/nama, bukan umum, bukan satu kar
 });
 
 test('Akun baru: kata sandi sementara acak sekali, wajib ganti; semua jalur lain 403 sampai diganti; kebijakan dan kata sandi lama dicek; sesi lama mati', async () => {
-  const mk = await ADM.post('/api/admin/users', { email: 'Baru.Orang@Pharos.ID', display_name: 'Baru Orang', role: 'penulis' });
+  const mk = await ADM.post('/api/admin/users', { email: 'Baru.Orang@Pharos.ID', display_name: 'Baru Orang', role: 'formdev' });
   assert.equal(mk.status, 201, JSON.stringify(mk.json)); const temp = mk.json.temporary_password;
   assert.match(temp, /^[A-Za-z2-9-]{19}$/); assert.equal(mk.json.user.email, 'baru.orang@pharos.id'); assert.equal(mk.json.user.must_change_password, true);
   assert.doesNotMatch(JSON.stringify(mk.json), /password_hash|scrypt\$/);
@@ -108,18 +108,18 @@ test('Akun baru: kata sandi sementara acak sekali, wajib ganti; semua jalur lain
 });
 
 test('Setel ulang oleh admin: kata sandi sementara baru, sesi lama mati, wajib ganti lagi; ganti peran dibaca ulang tiap permintaan; nonaktif = sesi mati seketika', async () => {
-  const u = (await ADM.post('/api/admin/users', { email: 'ubah@pharos.id', display_name: 'Ubah Peran', role: 'penulis' })).json;
+  const u = (await ADM.post('/api/admin/users', { email: 'ubah@pharos.id', display_name: 'Ubah Peran', role: 'formdev' })).json;
   const uc = new Client('10.10.3.1'); uc.analyst = 'Ubah Peran'; assert.equal((await uc.post('/api/auth/login', { email: 'ubah@pharos.id', password: u.temporary_password })).status, 200);
   assert.equal((await uc.post('/api/auth/password', { current_password: u.temporary_password, new_password: 'sandi-pertama-ubah-1' })).status, 200);
   const mkc = () => ({ product_name: 'Peran ' + Math.random(), strength: '1 mg', dosage_form: 'Tablet' });
-  assert.equal((await uc.post('/api/compiles', mkc())).status, 201);
+  assert.equal((await uc.post('/api/products', mkc())).status, 201);
   // peran diturunkan: cookie SAMA, hak langsung berubah (tidak ada klaim peran di cookie)
   assert.equal((await ADM.patch(`/api/admin/users/${u.user.user_id}`, { role: 'pembaca' })).status, 200);
-  assert.equal((await uc.post('/api/compiles', mkc())).status, 403); assert.equal((await uc.get('/api/products')).status, 200); assert.equal((await uc.get('/api/me')).json.role, 'pembaca');
+  assert.equal((await uc.post('/api/products', mkc())).status, 403); assert.equal((await uc.get('/api/products')).status, 200); assert.equal((await uc.get('/api/me')).json.role, 'pembaca');
   const payload = JSON.parse(Buffer.from(uc.cookie.split('=')[1].split('.')[0], 'base64url').toString()); assert.deepEqual(Object.keys(payload).sort(), ['exp', 'tv', 'uid']);
   assert.equal((await ADM.patch(`/api/admin/users/${u.user.user_id}`, { role: 'admin' })).status, 200);
   assert.equal((await uc.get('/api/admin/users')).status, 200, 'dinaikkan ke admin: langsung berlaku');
-  assert.equal((await ADM.patch(`/api/admin/users/${u.user.user_id}`, { role: 'penulis' })).status, 200);
+  assert.equal((await ADM.patch(`/api/admin/users/${u.user.user_id}`, { role: 'formdev' })).status, 200);
   // nonaktif: sesi mati seketika
   assert.equal((await ADM.patch(`/api/admin/users/${u.user.user_id}`, { is_active: false })).status, 200);
   assert.equal((await uc.get('/api/me')).status, 401);
@@ -141,13 +141,13 @@ test('Pengaman admin: tidak mengubah/menonaktifkan diri sendiri; admin aktif ter
   await db.owner.query("UPDATE app_user SET is_active=false WHERE role='admin' AND NOT is_system AND user_id<>$1", [me]);   // sisakan satu admin aktif
   const sys = Number((await db.owner.query('SELECT user_id FROM app_user WHERE is_system')).rows[0].user_id);
   const sysAnalyst = Number((await db.owner.query('SELECT analyst_id FROM app_user WHERE is_system')).rows[0].analyst_id);
-  for (const body of [{ is_active: false }, { role: 'penulis' }]) {   // pelaku non-admin (skrip): admin aktif terakhir tetap dilindungi
+  for (const body of [{ is_active: false }, { role: 'formdev' }]) {   // pelaku non-admin (skrip): admin aktif terakhir tetap dilindungi
     await assert.rejects(() => tx((d) => patchUser(d, { id: me, actor: { user_id: 0, analyst_id: sysAnalyst }, body })), (e) => e.status === 409 && /minimal satu admin/.test(e.message), JSON.stringify(body));
   }
-  const dua = (await ADM.post('/api/admin/users', { email: 'dua@pharos.id', display_name: 'Orang Dua', role: 'penulis' })).json.user.user_id;
-  assert.equal((await ADM.post('/api/admin/users', { email: 'DUA@pharos.id', display_name: 'Lain Lagi', role: 'penulis' })).status, 409, 'email tanpa beda besar-kecil unik');
-  assert.equal((await ADM.post('/api/admin/users', { email: 'lain@pharos.id', display_name: 'orang dua', role: 'penulis' })).status, 409, 'nama tampilan unik');
-  for (const b of [{ email: 'bukan-email', display_name: 'X', role: 'penulis' }, { email: 'x@y.id', display_name: '', role: 'penulis' }, { email: 'x@y.id', display_name: 'X', role: 'raja' }, { email: 'x@y.id', display_name: '<b>X</b>', role: 'penulis' }]) assert.equal((await ADM.post('/api/admin/users', b)).status, 400, JSON.stringify(b));
+  const dua = (await ADM.post('/api/admin/users', { email: 'dua@pharos.id', display_name: 'Orang Dua', role: 'formdev' })).json.user.user_id;
+  assert.equal((await ADM.post('/api/admin/users', { email: 'DUA@pharos.id', display_name: 'Lain Lagi', role: 'formdev' })).status, 409, 'email tanpa beda besar-kecil unik');
+  assert.equal((await ADM.post('/api/admin/users', { email: 'lain@pharos.id', display_name: 'orang dua', role: 'formdev' })).status, 409, 'nama tampilan unik');
+  for (const b of [{ email: 'bukan-email', display_name: 'X', role: 'formdev' }, { email: 'x@y.id', display_name: '', role: 'formdev' }, { email: 'x@y.id', display_name: 'X', role: 'raja' }, { email: 'x@y.id', display_name: '<b>X</b>', role: 'formdev' }]) assert.equal((await ADM.post('/api/admin/users', b)).status, 400, JSON.stringify(b));
   assert.equal((await ADM.patch(`/api/admin/users/${dua}`, { email: 'baru@x.id' })).status, 400);
   assert.equal((await ADM.patch(`/api/admin/users/${dua}`, { role: 'raja' })).status, 400);
   assert.equal((await ADM.patch(`/api/admin/users/${dua}`, {})).status, 400);
@@ -158,7 +158,7 @@ test('Pengaman admin: tidak mengubah/menonaktifkan diri sendiri; admin aktif ter
 
 // ---------------- brute force dan penguncian ----------------
 test('Brute force: kunci per (email, IP) ketat; IP lain dan email lain tidak ikut terkunci; jendela bergeser membuka lagi', async () => {
-  const em = await ensureUser('Korban Satu', 'penulis'), em2 = await ensureUser('Korban Dua', 'penulis');
+  const em = await ensureUser('Korban Satu', 'formdev'), em2 = await ensureUser('Korban Dua', 'formdev');
   const atk = new Client('10.20.0.1');
   for (let i = 0; i < 5; i++) assert.equal((await atk.post('/api/auth/login', { email: em, password: 'tebakan-ke-' + i })).status, 401);
   assert.equal((await atk.post('/api/auth/login', { email: em, password: TEST_PASSWORD })).status, 401, '(email, IP) terkunci walau kata sandi benar');
@@ -169,7 +169,7 @@ test('Brute force: kunci per (email, IP) ketat; IP lain dan email lain tidak iku
 });
 
 test('Penyerang tidak bisa mengunci pemilik akun (F12: TIDAK ada kunci per identitas saja lintas IP); per IP longgar tapi menahan semprotan massal', async () => {
-  const em = await ensureUser('Korban Tiga', 'penulis');
+  const em = await ensureUser('Korban Tiga', 'formdev');
   assert.equal((await new Client('10.20.1.1').post('/api/auth/login', { email: em, password: TEST_PASSWORD })).status, 200);   // IP biasa pemilik tercatat
   for (let ip = 2; ip <= 5; ip++) for (let i = 0; i < 5; i++) await new Client('10.20.1.' + ip).post('/api/auth/login', { email: em, password: 'serang-' + ip + '-' + i });   // 20 gagal dari 4 IP
   assert.equal((await new Client('10.20.1.1').post('/api/auth/login', { email: em, password: TEST_PASSWORD })).status, 200, 'dari IP biasa tetap masuk');
@@ -177,17 +177,17 @@ test('Penyerang tidak bisa mengunci pemilik akun (F12: TIDAK ada kunci per ident
   // semprotan kata sandi dari satu IP ke banyak email
   const spray = new Client('10.20.2.1');
   for (let i = 0; i < 30; i++) await spray.post('/api/auth/login', { email: `orang${i}@pharos.id`, password: 'semprot-sandi-' + i });
-  const e2 = await ensureUser('Korban Empat', 'penulis');
+  const e2 = await ensureUser('Korban Empat', 'formdev');
   assert.equal((await spray.post('/api/auth/login', { email: e2, password: TEST_PASSWORD })).status, 401, 'IP penyemprot tertahan');
   assert.equal((await new Client('10.20.2.2').post('/api/auth/login', { email: e2, password: TEST_PASSWORD })).status, 200);
   // satu IP kantor dengan beberapa salah ketik (di bawah ambang) tidak mengunci siapa pun
   const office = '10.20.3.1';
-  for (const n of ['Kantor A', 'Kantor B', 'Kantor C']) { const e = await ensureUser(n, 'penulis'); for (let i = 0; i < 3; i++) await new Client(office).post('/api/auth/login', { email: e, password: 'salah-ketik-' + i }); }
+  for (const n of ['Kantor A', 'Kantor B', 'Kantor C']) { const e = await ensureUser(n, 'formdev'); for (let i = 0; i < 3; i++) await new Client(office).post('/api/auth/login', { email: e, password: 'salah-ketik-' + i }); }
   for (const n of ['Kantor A', 'Kantor B', 'Kantor C']) assert.equal((await new Client(office).post('/api/auth/login', { email: emailOf(n), password: TEST_PASSWORD })).status, 200, n);
 });
 
 test('Galat generik dan tanpa pembeda: email tidak dikenal, salah kata sandi, akun nonaktif, isian kosong/aneh = respons sama; timing seragam', async () => {
-  const em = await ensureUser('Waktu Uji', 'penulis'), off = await ensureUser('Akun Mati', 'penulis');
+  const em = await ensureUser('Waktu Uji', 'formdev'), off = await ensureUser('Akun Mati', 'formdev');
   await db.owner.query('UPDATE app_user SET is_active=false WHERE lower(email)=$1', [off]);
   const msgs = new Set(), codes = new Set(); let n = 0;
   const attempt = async (b) => { const r = await new Client('10.30.0.' + (++n)).post('/api/auth/login', b); msgs.add(r.json.error); codes.add(r.status); assert.equal(r.setCookie, null); assert.doesNotMatch(JSON.stringify(r.json), /tidak dikenal|nonaktif|tidak ada/i); return r; };
@@ -211,7 +211,7 @@ test('Tidak ada kata sandi/hash di respons, log server, jejak audit, atau tabel 
   const secrets = [TEST_PASSWORD];
   const mk = (await ADM.post('/api/admin/users', { email: 'rahasia@pharos.id', display_name: 'Rahasia Uji', role: 'pembaca' })).json; secrets.push(mk.temporary_password);
   const c = new Client('10.40.0.1'); const l = await c.post('/api/auth/login', { email: 'rahasia@pharos.id', password: mk.temporary_password });
-  const outs = [l, await c.get('/api/me'), await ADM.get('/api/admin/users'), await ADM.patch(`/api/admin/users/${mk.user.user_id}`, { role: 'penulis' }), await c.post('/api/auth/password', { current_password: 'salah-salah-salah', new_password: 'x' }), await c.post('/api/auth/password', { current_password: mk.temporary_password, new_password: 'kata-sandi-rahasia-9' })];
+  const outs = [l, await c.get('/api/me'), await ADM.get('/api/admin/users'), await ADM.patch(`/api/admin/users/${mk.user.user_id}`, { role: 'formdev' }), await c.post('/api/auth/password', { current_password: 'salah-salah-salah', new_password: 'x' }), await c.post('/api/auth/password', { current_password: mk.temporary_password, new_password: 'kata-sandi-rahasia-9' })];
   secrets.push('kata-sandi-rahasia-9');
   for (const o of outs) { const t = JSON.stringify(o.json) + (o.setCookie || ''); assert.doesNotMatch(t, /password_hash|scrypt\$|"password"/); for (const s of secrets) assert.ok(!t.includes(s), 'respons memuat kata sandi'); }
   const rs = await ADM.patch(`/api/admin/users/${mk.user.user_id}`, { reset_password: true }); secrets.push(rs.json.temporary_password);
@@ -238,9 +238,9 @@ test('Hak peran udt_app: SELECT/INSERT app_user + UPDATE hanya delapan kolom; ta
 
 test('Data lama: analyst bernama bebas dipetakan ke akun import/sistem (tidak aktif, tak bisa masuk); analyst yang punya akun ke akunnya; jejak lama tetap utuh', async () => {
   await db.owner.query("INSERT INTO analyst(name) VALUES ('Analis Lama Bebas') ON CONFLICT DO NOTHING");
-  const v = (await db.owner.query("SELECT i.analyst_name, i.legacy, u.display_name AS owner_name, u.is_system FROM analyst_identity i JOIN app_user u ON u.user_id=i.user_id WHERE i.analyst_name IN ('Analis Lama Bebas','Penulis F10')")).rows;
-  const lama = v.find((x) => x.analyst_name === 'Analis Lama Bebas'), baru = v.find((x) => x.analyst_name === 'Penulis F10');
-  assert.equal(lama.legacy, true); assert.equal(lama.owner_name, 'import/sistem'); assert.equal(lama.is_system, true); assert.equal(baru.legacy, false); assert.equal(baru.owner_name, 'Penulis F10');
+  const v = (await db.owner.query("SELECT i.analyst_name, i.legacy, u.display_name AS owner_name, u.is_system FROM analyst_identity i JOIN app_user u ON u.user_id=i.user_id WHERE i.analyst_name IN ('Analis Lama Bebas','Andev F10')")).rows;
+  const lama = v.find((x) => x.analyst_name === 'Analis Lama Bebas'), baru = v.find((x) => x.analyst_name === 'Andev F10');
+  assert.equal(lama.legacy, true); assert.equal(lama.owner_name, 'import/sistem'); assert.equal(lama.is_system, true); assert.equal(baru.legacy, false); assert.equal(baru.owner_name, 'Andev F10');
   const sys = (await db.owner.query('SELECT * FROM app_user WHERE is_system')).rows[0]; assert.equal(sys.is_active, false); assert.equal(sys.password_hash, '!');
   assert.equal((await new Client('10.50.0.1').post('/api/auth/login', { email: sys.email, password: '!' })).status, 401);
   await assert.rejects(() => db.owner.query("UPDATE app_user SET is_active=true WHERE is_system"), (e) => e.code === '23514');
@@ -324,17 +324,17 @@ test('scripts/user_admin.mjs: buat, daftar, setel ulang, ubah peran, nonaktifkan
   const dir = mkdtempSync(join(tmpdir(), 'udt-adm-')), out = join(dir, 'sandi.txt');
   const run = (...a) => spawnSync(process.execPath, ['scripts/user_admin.mjs', ...a], { cwd: REPO, env, encoding: 'utf8' });
   const noLeak = (r) => { const t = r.stdout + r.stderr; return !/[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}/.test(t) && !/scrypt\$/.test(t); };
-  let r = run('create', '--email', 'skrip@pharos.id', '--name', 'Orang Skrip', '--role', 'penulis', '--out', out); assert.equal(r.status, 0, r.stderr); assert.ok(noLeak(r));
+  let r = run('create', '--email', 'skrip@pharos.id', '--name', 'Orang Skrip', '--role', 'formdev', '--out', out); assert.equal(r.status, 0, r.stderr); assert.ok(noLeak(r));
   const line = readFileSync(out, 'utf8').trim().split('\n').at(-1).split('\t'); assert.equal(line[0], 'skrip@pharos.id'); assert.match(line[1], /^[A-Za-z2-9-]{19}$/);
-  r = run('create', '--email', 'skrip2@pharos.id', '--name', 'Orang Dua', '--role', 'penulis'); assert.notEqual(r.status, 0); assert.match(r.stderr, /--out/);
-  r = run('create', '--email', 'skrip3@pharos.id', '--name', 'Orang Tiga', '--role', 'penulis', '--out', join(REPO, 'sandi.txt')); assert.notEqual(r.status, 0); assert.match(r.stderr, /dalam repo/); assert.ok(!existsSync(join(REPO, 'sandi.txt')));
-  r = run('create', '--email', 'skrip@pharos.id', '--name', 'Orang Skrip', '--role', 'penulis', '--out', out); assert.notEqual(r.status, 0);
-  r = run('list'); assert.equal(r.status, 0); assert.match(r.stdout, /skrip@pharos\.id\tOrang Skrip\tpenulis\taktif\tsandi-sementara/); assert.ok(noLeak(r));
+  r = run('create', '--email', 'skrip2@pharos.id', '--name', 'Orang Dua', '--role', 'formdev'); assert.notEqual(r.status, 0); assert.match(r.stderr, /--out/);
+  r = run('create', '--email', 'skrip3@pharos.id', '--name', 'Orang Tiga', '--role', 'formdev', '--out', join(REPO, 'sandi.txt')); assert.notEqual(r.status, 0); assert.match(r.stderr, /dalam repo/); assert.ok(!existsSync(join(REPO, 'sandi.txt')));
+  r = run('create', '--email', 'skrip@pharos.id', '--name', 'Orang Skrip', '--role', 'formdev', '--out', out); assert.notEqual(r.status, 0);
+  r = run('list'); assert.equal(r.status, 0); assert.match(r.stdout, /skrip@pharos\.id\tOrang Skrip\tformdev\taktif\tsandi-sementara/); assert.ok(noLeak(r));
   r = run('role', '--email', 'skrip@pharos.id', '--role', 'pembaca'); assert.equal(r.status, 0); assert.match(run('list').stdout, /Orang Skrip\tpembaca/);
   r = run('reset', '--email', 'skrip@pharos.id', '--out', out); assert.equal(r.status, 0); assert.ok(noLeak(r)); assert.equal(readFileSync(out, 'utf8').trim().split('\n').length, 2);
   r = run('deactivate', '--email', 'skrip@pharos.id'); assert.equal(r.status, 0); assert.match(run('list').stdout, /Orang Skrip\tpembaca\tnonaktif/);
   r = run('activate', '--email', 'skrip@pharos.id'); assert.equal(r.status, 0);
-  const lst = join(dir, 'daftar.csv'); writeFileSync(lst, '# daftar INDRA\nseed.a@pharos.id, Seed Satu, penulis\nseed.b@pharos.id, Seed Dua, admin\nskrip@pharos.id, Orang Skrip, penulis\n');
+  const lst = join(dir, 'daftar.csv'); writeFileSync(lst, '# daftar INDRA\nseed.a@pharos.id, Seed Satu, formdev\nseed.b@pharos.id, Seed Dua, admin\nskrip@pharos.id, Orang Skrip, formdev\n');
   const out2 = join(dir, 'sandi2.txt'); r = run('seed', '--file', lst, '--out', out2); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /2 dibuat, 1 sudah ada/); assert.ok(noLeak(r));
   assert.equal(readFileSync(out2, 'utf8').trim().split('\n').length, 2);
   r = run('seed', '--file', lst, '--out', out2); assert.match(r.stdout, /0 dibuat, 3 sudah ada/);
@@ -348,14 +348,14 @@ test('Skrip seed memuat daftar dari berkas lokal: tidak ada nama/email pengguna 
 });
 
 // ---------------- UI ----------------
-test('UI: Compiler tanpa kata sandi bersama; panel Pengguna hanya admin; Ganti kata sandi tersedia; nama analis dari akun; Studio: tombol Kirim hanya penulis ke atas', () => {
+test('UI: Compiler tanpa kata sandi bersama; panel Pengguna hanya admin; Ganti kata sandi tersedia; nama analis dari akun; Studio: tombol Kirim hanya andev dan admin', () => {
   const app = rd('compiler/app.js'), html = rd('compiler/index.html'), k = rd('studio-ext/kirim.js'), akun = rd('studio-ext/akun.js'), studio = rd('index.html');
   assert.doesNotMatch(html, /Kata sandi tim|l-pw|loginForm/); assert.doesNotMatch(app, /loginForm|l-pw|\/api\/auth\/login/);
   assert.match(html, /id="users"/); assert.doesNotMatch(html, /id="navU"/, 'F15: Pengguna hanya di sidebar (admin), tidak di bilah langkah'); assert.match(app, /isAdmin\(\)/); assert.match(rd('server/shell.js'), /role === 'admin' \? `<li><a href="\/compiler#users"/);
   assert.match(rd('server/shell.js'), /href="\/ganti-sandi"/); assert.doesNotMatch(html, /id="f-ana"[^>]*readonly/);   // F12: nama analis diketik
-  assert.match(app, /ME\.role === 'penulis' \|\| ME\.role === 'admin'/); assert.match(app, /temporary_password/); assert.match(app, /hanya tampil sekali/);
+  assert.match(app, /ME\.role === 'formdev' \|\| ME\.role === 'andev'/); assert.match(app, /temporary_password/); assert.match(app, /hanya tampil sekali/);
   assert.doesNotMatch(app, /\/api\/me\/analyst/);
-  assert.match(k, /card\.hidden = true/); assert.match(k, /role === 'penulis' \|\| r\.body\.role === 'admin'/); assert.doesNotMatch(k, /udtx-pw|\/api\/auth\/login|me\/analyst/);
+  assert.match(k, /card\.hidden = true/); assert.match(k, /role === 'andev' \|\| r\.body\.role === 'admin'/); assert.doesNotMatch(k, /udtx-pw|\/api\/auth\/login|me\/analyst/);
   assert.match(studio, /studio-ext\/akun\.js/); assert.match(akun, /\/api\/auth\/logout/); assert.doesNotMatch(akun, /innerHTML/);
   assert.equal(rd('UDT Studio.html'), studio);
 });

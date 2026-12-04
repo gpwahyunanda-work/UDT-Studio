@@ -26,7 +26,7 @@ async function newCompile(c, name = 'ProdukUji') { const r = await c.post('/api/
 
 test('IQ-27 health: versi dan versi skema, tanpa rahasia', async () => {
   const r = await new Client().get('/api/health');
-  assert.equal(r.status, 200); assert.equal(r.json.ok, true); assert.equal(r.json.schema_version, 8);   // F26: 0008
+  assert.equal(r.status, 200); assert.equal(r.json.ok, true); assert.equal(r.json.schema_version, 10);   // F27: 0010
   assert.doesNotMatch(JSON.stringify(r.json), /postgres|password|secret|udt_app/i);
 });
 
@@ -39,7 +39,7 @@ test('Semua rute selain login dan health menuntut sesi (401)', async () => {
 });
 
 test('IQ-05 login (email + kata sandi): salah/benar, pesan sama, batas per (email, IP)', async () => {
-  const email = await ensureUser('Hanifa', 'penulis');
+  const email = await ensureUser('Hanifa', 'andev');
   const bad = new Client('10.9.9.1');
   const outs = [];
   for (let i = 0; i < 5; i++) outs.push(await bad.post('/api/auth/login', { email, password: 'salah-sekali-' + i }));
@@ -51,7 +51,7 @@ test('IQ-05 login (email + kata sandi): salah/benar, pesan sama, batas per (emai
 });
 
 test('IQ-06 cookie sesi: HttpOnly, Secure, SameSite=Lax, 12 jam; dirusak/kedaluwarsa/versi lama ditolak; logout mencabut sesi', async () => {
-  const email = await ensureUser('Salma Cookie', 'penulis');
+  const email = await ensureUser('Salma Cookie', 'andev');
   const c = new Client('10.9.9.3'); const l = await c.post('/api/auth/login', { email, password: TEST_PASSWORD });
   assert.match(l.setCookie, /HttpOnly/); assert.match(l.setCookie, /Secure/); assert.match(l.setCookie, /SameSite=Lax/); assert.match(l.setCookie, /Max-Age=43200/);
   assert.doesNotMatch(JSON.stringify(l.json), /udt_session/);              // tanpa token di badan respons (tidak ke localStorage)

@@ -4,7 +4,7 @@ import { randomInt } from 'node:crypto';
 import { hashPassword, verifyPassword, emailKey } from './auth.js';
 import { HttpError, BAD_CHAR } from './ingest.js';
 
-export const ROLE_LIST = ['admin', 'penulis', 'pembaca'];
+export const ROLE_LIST = ['admin', 'andev', 'formdev', 'pembaca'];   // F27: 'penulis' = peran lama (dipertahankan di basis data untuk mundur), tidak dapat dipilih lagi
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const MIN_PW = 12, MAX_PW = 128;
 
@@ -80,7 +80,7 @@ export async function listUsers(db) {
 // Buat akun. Kata sandi: password (bila diberikan, diperiksa kebijakan) atau acak sementara. Selalu wajib ganti saat masuk pertama.
 export async function createUser(db, { email, displayName, role, password, actorAnalystId, requestId, ipHash }) {
   const em = validateEmail(email), name = validateDisplayName(displayName);
-  if (!ROLE_LIST.includes(role)) throw new HttpError(400, 'Peran: admin, penulis, atau pembaca');
+  if (!ROLE_LIST.includes(role)) throw new HttpError(400, 'Peran: admin, andev, formdev, atau pembaca');
   const pw = password ?? tempPassword();
   if (password !== undefined) assertPassword(pw, { email: em, displayName: name });
   const hash = await hashPassword(pw);
@@ -112,9 +112,9 @@ export async function findByIdentity(db, identity) {
   return r.rows.length === 1 ? r.rows[0] : null;
 }
 
-// F12: tiga akun bersama (Formdev, Andev = penulis; Admin = admin) dari berkas env lokal (scripts/user_admin.mjs seed-env). Kata sandi dibuat Wahyu: TIDAK diperiksa kebijakan (hanya tidak kosong dan <= 256 agar bisa dipakai masuk).
+// F12: tiga akun bersama (Formdev = formdev, Andev = andev; Admin = admin) dari berkas env lokal (scripts/user_admin.mjs seed-env). Kata sandi dibuat Wahyu: TIDAK diperiksa kebijakan (hanya tidak kosong dan <= 256 agar bisa dipakai masuk).
 // Idempoten: kunci = nama tampilan; ada = perbarui email, username, kata sandi, peran sesuai kartu, aktif, sesi lama dicabut. must_change_password selalu false.
-export async function upsertSharedAccount(db, { email, username, displayName, password, role = 'penulis', actorAnalystId }) {
+export async function upsertSharedAccount(db, { email, username, displayName, password, role = 'formdev', actorAnalystId }) {
   if (!ROLE_LIST.includes(role)) throw new HttpError(400, 'Peran tidak valid');
   const em = validateEmail(email), un = validateUsername(username), name = validateDisplayName(displayName);
   if (typeof password !== 'string' || !password.trim() || password.length > 256) throw new HttpError(400, 'Kata sandi kosong atau lebih dari 256 karakter');
@@ -144,7 +144,7 @@ export async function patchUser(db, { id, actor, body, requestId, ipHash }) {
   const sets = [], p = [], changes = []; let temp;
   const add = (col, val) => { p.push(val); sets.push(`${col}=$${p.length}`); };
   if (body.role !== undefined) {
-    if (!ROLE_LIST.includes(body.role)) throw new HttpError(400, 'Peran: admin, penulis, atau pembaca');
+    if (!ROLE_LIST.includes(body.role)) throw new HttpError(400, 'Peran: admin, andev, formdev, atau pembaca');
     if (body.role !== cur.role) {
       if (cur.user_id === actor.user_id) throw new HttpError(409, 'Admin tidak dapat mengubah peran akunnya sendiri');
       add('role', body.role); changes.push(['role', cur.role, body.role]);

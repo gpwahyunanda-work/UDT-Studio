@@ -19,17 +19,19 @@ export const NAV = [
   { id: 'home', href: '/', label: 'Beranda', desc: '' },
   { id: 'studio', href: '/studio', label: 'Studio', desc: 'Olah data uji disolusi dari file instrumen: unggah, periksa, parameter, hasil, kirim ke Compiler.' },
   { id: 'compiler', href: '/compiler', label: 'Compiler', desc: 'Kompilasi profil disolusi per produk: matriks f2, grafik 2×2, ekspor, cetak, kelola data uji.' },
-  { id: 'record', href: '/record', label: 'Record', desc: 'Telusuri tabel basis data ternormalisasi: cari, urut, filter, unduh CSV. Penulis dapat mengoreksi data master dengan jejak audit.' },
+  { id: 'record', href: '/record', label: 'Record', desc: 'Telusuri tabel basis data ternormalisasi: cari, urut, filter, unduh CSV. Hanya admin yang dapat mengoreksi data master (dengan jejak audit).' },
   { id: 'architecture', href: '/architecture', label: 'Architecture', desc: 'Peta arsitektur sistem, alur data, urutan proses, siklus status, dan ERD (versi analis dan teknis).' },
 ];
 export const ICONS = ICON;
+// F27: menu per peran. Studio = andev/admin; Architecture = admin. (Penjaga sebenarnya: server/pages.js dan server/authz.js.)
+export const navFor = (role) => NAV.filter((n) => (n.id !== 'studio' || role === 'andev' || role === 'admin') && (n.id !== 'architecture' || role === 'admin'));
 
 export function sidebarHtml(user, active) {
   const li = (n) => `<li><a href="${n.href}"${n.id === active ? ' aria-current="page"' : ''}>${ICON[n.id]}<span class="lb">${esc(n.label)}</span></a></li>`;
   const admin = user && user.role === 'admin' ? `<li><a href="/compiler#users"${active === 'users' ? ' aria-current="page"' : ''}>${ICON.users}<span class="lb">Pengguna</span></a></li>` : '';
   return `<div class="side-mobilebar"><button type="button" id="sideMenu" aria-label="Buka menu" aria-expanded="false" aria-controls="udtSide">${ICON.menu}<span>Menu</span></button></div><div class="side-scrim" id="sideScrim"></div>
 <aside id="udtSide" class="udt-side" aria-label="Navigasi utama" data-collapsed="false"><div class="side-head"><button type="button" class="side-btn side-collapse" id="sideToggle" aria-label="Ciutkan sidebar" aria-expanded="true" aria-controls="udtSideNav">${ICON.chev}</button><span class="side-logo"><img src="/theme/pharos-logo.png" alt="Pharos" height="28"></span><span class="side-brand">UDT</span></div>
-<nav id="udtSideNav" aria-label="Halaman"><ul>${NAV.map(li).join('')}${admin ? `</ul><div class="side-sep"></div><ul>${admin}` : ''}</ul></nav>
+<nav id="udtSideNav" aria-label="Halaman"><ul>${navFor(user && user.role).map(li).join('')}${admin ? `</ul><div class="side-sep"></div><ul>${admin}` : ''}</ul></nav>
 <div class="side-foot"><div class="acct"><b>${esc(user ? user.display_name : '')}</b><span>${esc(user ? user.role : '')}</span></div><a href="/ganti-sandi">${ICON.key}<span class="lb">Ganti kata sandi</span></a><button type="button" class="lnk" id="sideLogout">${ICON.out}<span class="lb">Keluar</span></button></div></aside>`;
 }
 
@@ -44,7 +46,7 @@ export function shellPage({ title, active, user, main, topbar = true, extraHead 
 }
 
 export const homePage = (user) => shellPage({ title: 'Beranda', active: 'home', user, main: `<div class="udt-page"><img class="home-logo" src="/theme/pharos-logo.png" alt="Pharos Indonesia" height="56"><div class="udt-eyebrow">UDT Studio dan Compiler</div><p class="lead one"><b>UDT</b> = Uji Disolusi Terbanding (membandingkan profil pelepasan produk uji dengan pembanding, f2).</p><p class="lead">Halo, ${esc(user.display_name)}. Pilih alat kerja. Studio mengolah data mentah dari instrumen; Compiler menyatukan hasilnya per produk.</p><p class="lead">Catatan: tombol ekspor ke Google Sheets tidak aktif di aplikasi ini; gunakan unduhan Excel dari Compiler.</p>
-<div class="udt-cards">${NAV.filter((n) => n.id !== 'home').map((n) => `<a class="udt-card" href="${n.href}"><span class="ic">${ICON[n.id]}</span><h3>${esc(n.label)}</h3><p>${esc(n.desc)}</p><span class="go">Buka ${esc(n.label)} →</span></a>`).join('')}</div></div>` });
+<div class="udt-cards">${navFor(user.role).filter((n) => n.id !== 'home').map((n) => `<a class="udt-card" href="${n.href}"><span class="ic">${ICON[n.id]}</span><h3>${esc(n.label)}</h3><p>${esc(n.desc)}</p><span class="go">Buka ${esc(n.label)} →</span></a>`).join('')}</div></div>` });
 
 // Studio: pembungkus sama-asal. Isi Studio (index.html, tidak diubah) tersaji di /studio-app dan dibingkai di sini.
 export const studioPage = (user) => shellPage({ title: 'Studio', active: 'studio', user, topbar: false, main: `<iframe id="studioFrame" class="udt-frame" src="/studio-app" title="UDT Studio"></iframe>` });
@@ -55,7 +57,7 @@ export const injectCompiler = (htmlText, user) => htmlText.replace('<!--UDT_SIDE
 // ---------- F15: Record dan Architecture ----------
 export const recordPage = (user) => shellPage({ title: 'Record', active: 'record', user, extraHead: '<link rel="stylesheet" href="/shell/record.css">', main: `<div class="rec" id="rec" data-role="${esc(user.role)}">
 <aside class="rec-side" aria-label="Daftar tabel"><div class="rec-side-h"><label for="recTblFilter">Tabel</label><input id="recTblFilter" type="search" placeholder="Cari tabel" autocomplete="off"></div><nav id="recTables" aria-label="Tabel basis data"></nav></aside>
-<section class="rec-main" aria-live="polite" id="recMain"><div class="rec-empty" id="recWelcome"><h2>Penelusur record</h2><p><b>Pilih tabel di kiri</b> untuk melihat isinya (50 baris per halaman; cari, urut, dan saring per kolom). Semua peran dapat membaca tabel domain. Kolom rahasia (kata sandi, hash, token, IP) tidak pernah ditampilkan.</p><ul><li><span class="tg w">tulis</span> penulis dan admin dapat menambah atau mengubah baris (nama analis dan alasan wajib; tidak ada hapus keras).</li><li><span class="tg">admin</span> tabel yang hanya dapat dibaca dan diubah admin.</li><li>Tanpa tanda: hanya baca (nilai terukur dan turunan; perbaiki lewat Studio atau Timpa).</li><li>Angka di samping nama tabel = jumlah baris.</li></ul></div></section></div>
+<section class="rec-main" aria-live="polite" id="recMain"><div class="rec-empty" id="recWelcome"><h2>Penelusur record</h2><p><b>Pilih tabel di kiri</b> untuk melihat isinya (50 baris per halaman; cari, urut, dan saring per kolom). Semua peran dapat membaca tabel domain. Kolom rahasia (kata sandi, hash, token, IP) tidak pernah ditampilkan.</p><ul><li><span class="tg w">tulis</span> hanya admin yang dapat menambah atau mengubah baris (nama analis dan alasan wajib; tidak ada hapus keras).</li><li><span class="tg">admin</span> tabel yang hanya dapat dibaca dan diubah admin.</li><li>Tanpa tanda: hanya baca (nilai terukur dan turunan; perbaiki lewat Studio atau Timpa).</li><li>Angka di samping nama tabel = jumlah baris.</li></ul></div></section></div>
 <dialog id="recDlg" class="rec-dlg" aria-labelledby="recDlgT"><form method="dialog" id="recForm" novalidate><h2 id="recDlgT"></h2><div id="recFields"></div>
 <div class="rec-f"><label for="recAna">Nama analis (wajib, tercatat di jejak)</label><input id="recAna" type="text" maxlength="80" autocomplete="name" required></div>
 <div class="rec-f"><label for="recWhy">Alasan perubahan (wajib)</label><textarea id="recWhy" rows="2" maxlength="4000" required></textarea></div>

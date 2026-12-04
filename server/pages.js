@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { GATED_PATTERNS } from '../scripts/public_manifest.mjs';
 import { PAGE_HEADERS, STUDIO_FRAME_HEADERS, ARCH_FRAME_HEADERS } from './pageHeaders.js';
 import { MIN_PW, MAX_PW } from './accounts.js';
+import { canStudio, canArchitecture } from './authz.js';
 import { homePage, studioPage, injectCompiler, recordPage, archPage, erdRelasiPage } from './shell.js';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -80,6 +81,7 @@ export function gatedFile(pathname) {
 export const isPagePath = (p) => p === '/masuk' || p === '/ganti-sandi' || p in ENTRY || gatedFile(p) !== null;
 
 const shellPage404 = (user) => `<!doctype html><meta charset="utf-8"><title>Architecture</title><p>Berkas arsitektur tidak tersedia pada deployment ini. Hubungi INDRA.</p>`;
+const forbiddenPage = (msg) => `<!doctype html><html lang="id"><meta charset="utf-8"><title>Tidak diizinkan · UDT</title><body style="font-family:system-ui;max-width:520px;margin:12vh auto;padding:0 20px"><h1 style="font-size:22px">Tidak diizinkan</h1><p>${esc(msg)}</p><p><a href="/">Kembali ke Beranda</a></p></body></html>`;
 const html = (status, body, extra = {}) => new Response(body, { status, headers: { 'content-type': MIME['.html'], ...PAGE_HEADERS, ...NOSTORE, ...extra } });
 const text = (status, msg) => new Response(msg, { status, headers: { 'content-type': MIME['.txt'], 'x-content-type-options': 'nosniff', ...NOSTORE } });
 
@@ -95,6 +97,9 @@ export async function servePage(req, url, user) {
   const isEntry = !!kind;
   if (!user) return isEntry ? html(200, loginPage()) : text(401, 'Belum masuk');
   if (user.must_change_password) return isEntry ? new Response(null, { status: 302, headers: { location: '/ganti-sandi', ...NOSTORE } }) : text(403, 'Ganti kata sandi sementara dulu');
+  // F27: hak halaman. Studio = andev/admin; Architecture = admin saja. Menu juga disembunyikan (shell.js), tetapi gerbang sebenarnya di sini.
+  const isStudioPage = kind === 'studio' || kind === 'studio-app', isArch = kind === 'architecture' || kind === 'erd-relasi' || (rel && rel.startsWith('architecture/'));
+  if ((isStudioPage && !canStudio(user.role)) || (isArch && !canArchitecture(user.role))) return isEntry ? html(403, forbiddenPage(isStudioPage ? 'Studio hanya untuk akun Andev (dan admin).' : 'Architecture hanya untuk admin.')) : text(403, 'Tidak diizinkan untuk peran Anda');
   if (kind === 'home') return html(200, req.method === 'HEAD' ? null : homePage(user));
   if (kind === 'studio') return html(200, req.method === 'HEAD' ? null : studioPage(user));
   if (kind === 'record') return html(200, req.method === 'HEAD' ? null : recordPage(user));

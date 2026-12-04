@@ -2,12 +2,12 @@
 // F10: pengelolaan akun dari terminal. Memakai DATABASE_URL (peran udt_app cukup; tidak perlu pemilik).
 // Kata sandi sementara acak HANYA ditulis ke berkas --out (di LUAR repo, mode 0600, ditambah per baris "email<TAB>kata-sandi"); tidak pernah ke stdout/log.
 //   node scripts/user_admin.mjs list
-//   node scripts/user_admin.mjs create  --email a@b.id --name "Nama Tampilan" --role penulis --out <berkas>
+//   node scripts/user_admin.mjs create  --email a@b.id --name "Nama Tampilan" --role formdev --out <berkas>
 //   node scripts/user_admin.mjs reset   --email a@b.id --out <berkas>        (kata sandi sementara baru; semua sesi mati; wajib ganti)
-//   node scripts/user_admin.mjs role    --email a@b.id --role pembaca|penulis|admin
+//   node scripts/user_admin.mjs role    --email a@b.id --role pembaca|formdev|andev|admin
 //   node scripts/user_admin.mjs deactivate|activate --email a@b.id
 //   node scripts/user_admin.mjs seed    --file <daftar.json|.csv> --out <berkas>   (daftar dari berkas lokal INDRA, tidak ada di repo)
-//   node scripts/user_admin.mjs seed-env --env-file <berkas.env>   (F12: TIGA akun bersama Formdev, Andev (penulis) dan Admin (admin), 9 variabel; kata sandi dibuat Wahyu, dibaca dari berkas env LOKAL di luar repo; tidak pernah dicetak)
+//   node scripts/user_admin.mjs seed-env --env-file <berkas.env>   (F12: TIGA akun bersama Formdev (formdev), Andev (andev) dan Admin (admin), 9 variabel; kata sandi dibuat Wahyu, dibaca dari berkas env LOKAL di luar repo; tidak pernah dicetak)
 import { readFileSync, appendFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,8 +49,8 @@ export function parseEnvFile(file) {
   return out;
 }
 export const SHARED = [
-  { display_name: 'Formdev', prefix: 'FORMULATION_PHAROS', role: 'penulis' },
-  { display_name: 'Andev', prefix: 'ANDEV_PHAROS', role: 'penulis' },
+  { display_name: 'Formdev', prefix: 'FORMULATION_PHAROS', role: 'formdev' },
+  { display_name: 'Andev', prefix: 'ANDEV_PHAROS', role: 'andev' },
   { display_name: 'Admin', prefix: 'ADMIN_PHAROS', role: 'admin' },
 ];
 // Kembalikan daftar akun dari env; menolak bila ada variabel kosong/hilang (pesan hanya menyebut NAMA variabel, tidak pernah nilainya).
@@ -100,7 +100,7 @@ async function main() {
       console.log(`seed selesai: ${made} dibuat, ${skipped} sudah ada; kata sandi sementara di ${out}`);
     } else if (['reset', 'role', 'deactivate', 'activate'].includes(cmd)) {
       const u = await findByEmail({ query }, o.email); if (!u || u.is_system) die('pengguna tidak ditemukan');
-      const body = cmd === 'reset' ? { reset_password: true } : cmd === 'role' ? (ROLE_LIST.includes(o.role) ? { role: o.role } : die('--role: admin|penulis|pembaca')) : { is_active: cmd === 'activate' };
+      const body = cmd === 'reset' ? { reset_password: true } : cmd === 'role' ? (ROLE_LIST.includes(o.role) ? { role: o.role } : die('--role: admin|andev|formdev|pembaca')) : { is_active: cmd === 'activate' };
       const out = cmd === 'reset' ? checkOut(o.out) : null;
       const r = await tx((db) => patchUser(db, { id: Number(u.user_id), actor: { user_id: 0, analyst_id: sys }, body }));
       if (out) { emit(out, u.email, r.temporary_password); console.log(`kata sandi sementara baru untuk ${u.email} ditulis ke ${out}`); } else console.log(`ok: ${cmd} ${u.email}`);
