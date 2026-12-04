@@ -24,9 +24,10 @@ const mkPkg = (compile_id, runs, cmp = true) => coherentF2({
 const baseRuns = () => [mkRun({ key: 'ref', role: 'reference', brand: 'Ref', batch: 'R1' }), mkRun({ key: 'u1', batch: 'U1' })];
 async function newCompile(c, name = 'ProdukUji') { const r = await c.post('/api/compiles', { product_name: name, strength: '10 mg', dosage_form: 'Tablet' }); assert.equal(r.status, 201, JSON.stringify(r.json)); return r.json.compile_id; }
 
-test('IQ-27 health: versi dan versi skema, tanpa rahasia', async () => {
+test('IQ-27 health: versi skema, tanpa rahasia; tanpa login tidak membuka versi build (F31)', async () => {
   const r = await new Client().get('/api/health');
   assert.equal(r.status, 200); assert.equal(r.json.ok, true); assert.equal(r.json.schema_version, 11);   // F29: 0011
+  assert.ok(!('version' in r.json), 'F31: tanpa sesi tidak ada hash commit');
   assert.doesNotMatch(JSON.stringify(r.json), /postgres|password|secret|udt_app/i);
 });
 

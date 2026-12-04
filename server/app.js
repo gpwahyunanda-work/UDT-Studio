@@ -86,7 +86,12 @@ export async function handle(req) {
     if (path === '/api/health' && method === 'GET') {
       let schema = null;
       try { schema = Number((await query('SELECT max(version) AS v FROM schema_migration')).rows[0].v); } catch { /* tanpa detail galat */ }
-      return json(schema === null ? 503 : 200, { ok: schema !== null, version: c.build, schema_version: schema, env: c.env, request_id: requestId });
+      // F31 (F30-03): tanpa sesi hanya {ok, env, schema_version}; versi build (hash commit) hanya untuk admin yang masuk
+      let admin = false;
+      try { const hu = cookieTok ? await resolveUser() : null; admin = !!hu && hu.role === 'admin'; } catch { admin = false; }
+      const body = { ok: schema !== null, env: c.env, schema_version: schema, request_id: requestId };
+      if (admin) body.version = c.build;
+      return json(schema === null ? 503 : 200, body);
     }
     if (!c.secret || c.secret.length < 32) throw new Error('konfigurasi sesi belum lengkap');
 

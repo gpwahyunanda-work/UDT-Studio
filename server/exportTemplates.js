@@ -107,6 +107,7 @@ async function fitLong(pkg, sh, ref, lastCol) {
 }
 
 // ---------------------------------------------------------------- Report
+function tallRow53(sh, lines) { const rw = sh.rows.get(53); if (!rw) return; const h = lines > 1 ? 36 : 22.5; if ((Number(rw.attrs.ht) || 0) < h) { rw.attrs.ht = String(h); rw.attrs.customHeight = '1'; } }   // F31: struktur template tidak berubah, hanya tinggi baris
 function fillReport(sh, ref, test, cm, med, data) {
   const T = ref.minutes.length, colG = (k) => colName(7 + k), Vr = maxV(ref), Vt = maxV(test), n = cm.n_points || 0;
   const hasF2 = cm.f2 != null && n >= 1;
@@ -128,10 +129,11 @@ function fillReport(sh, ref, test, cm, med, data) {
     sh.set(`${c}96`, { f: `AVERAGE(${tr})` }); sh.set(`${c}97`, { f: `MIN(${tr})` }); sh.set(`${c}98`, { f: `MAX(${tr})` }); sh.set(`${c}99`, { f: `STDEV(${tr})/AVERAGE(${tr})*100` });
     sh.set(`${c}46`, { f: `${c}19` }); sh.set(`${c}47`, { f: `(${c}20-${c}24)^2` }); sh.set(`${c}54`, { f: `ABS(${c}20-${c}24)` });
   }
-  if (!hasF2) { sh.set('G53', 'f2 belum dapat dihitung (titik terisi kurang)'); return; }
+  if (!hasF2) { sh.set('G53', 'f2 belum dapat dihitung (titik terisi kurang)'); tallRow53(sh, 2); return; }
   const end = colG(n - 1);
   sh.set('G48', { f: `SUM(G47:${end}47)` }); sh.set('G49', n); sh.set('G50', { f: '(1+(1/G49*G48))^-0.5' }); sh.set('G51', { f: '50*LOG(G50*100)' }); sh.set('G52', '50 - 100');
   sh.set('G53', { very_rapid: 'Similar, both products rapidly dissolved (≥85% in 15 minutes).\nF2 calculation for information only', similar: 'Similar', not_similar: 'Not Similar' }[cm.conclusion_code] || '');
+  const g53 = String(sh.value('G53') || ''); tallRow53(sh, g53.includes(String.fromCharCode(10)) || g53.length > 40 ? 2 : 1);   // F31 (F30-05): baris kesimpulan lebih tinggi agar dua baris tidak terpotong
   sh.set('G55', { f: `SUM(G54:${end}54)` }); sh.set('G56', { f: `SUM(G20:${end}20)` }); sh.set('G57', { f: 'G55/G56*100' });
 }
 
@@ -270,7 +272,7 @@ export async function buildCalcReportZip(data) {
     for (const book of [await buildCalculationBook(data, g, notes), await buildReportBook(data, g, notes)]) if (book) { zip.file(book.name, book.buffer); count++; }
   }
   if (!count) return { buffer: null, notes, count };
-  if (notes.length) zip.file('CATATAN.txt', 'Hal yang tidak muat di Master Template dan dilewati:\r\n\r\n' + notes.map((x) => '- ' + x).join('\r\n') + '\r\n');
+  if (notes.length) zip.file('CATATAN.txt', 'CATATAN UNDUHAN. Bagian di bawah ini tidak dibuat karena tidak muat di Master Template resmi. Data Anda tetap utuh di Compiler.\r\n\r\n' + notes.map((x) => '- ' + x).join('\r\n') + (notes.some((x) => /titik waktu, sedangkan/.test(x)) ? '\r\n\r\nReport dan Summary resmi hanya memuat 7 titik waktu. Produk dengan titik waktu lebih banyak tetap mendapat Calculation (maksimum 9 titik waktu).' : '') + '\r\n');
   return { buffer: Buffer.from(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })), notes, count };
 }
 export async function buildSummaryXlsx(data) {
