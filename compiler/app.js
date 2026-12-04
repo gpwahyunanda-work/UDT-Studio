@@ -55,7 +55,9 @@ function uuid() {
 var ME = null, PRODUCTS = [], PID = null, D = null, INFO = null;
 var st = { comp: null, sel: [], q: '', inc: 'valid', from: '', to: '', fresh: null, msg: '', med4: null, idx: {} };
 function rankIdx() { var rows = D ? D.runs.filter(function (r) { return !r.comp; }) : [], o = {}; rows.forEach(function (r, i) { o[r.key] = rows.length - 1 - i; }); st.idx = o; return o; }
-function sty(key) { var n = st.idx[key] || 0; return { color: SLOT[n % 8], shape: (n + Math.floor(n / 8)) % 4 }; }
+function userColor(k) { try { var v = UDTChart.fixColor(localStorage.getItem(UDTChart.colorKey(PID, k)) || ''); return v ? v.hex : ''; } catch (e) { return ''; } }   // F28: warna pilihan pengguna (localStorage per produk + batch), kontras >= 3:1
+function setUserColor(k, hex) { try { if (hex) localStorage.setItem(UDTChart.colorKey(PID, k), hex); else localStorage.removeItem(UDTChart.colorKey(PID, k)); } catch (e) { /* tanpa penyimpanan */ } }
+function sty(key) { var n = st.idx[key] || 0; return { color: userColor(key) || SLOT[n % 8], shape: (n + Math.floor(n / 8)) % 4 }; }
 function selOrdered() { var ord = D ? D.runs.map(function (r) { return r.key; }) : []; return st.sel.filter(function (k) { return ord.indexOf(k) >= 0; }).sort(function (a, b) { return ord.indexOf(a) - ord.indexOf(b); }); }
 
 // ---------- dialog ----------
@@ -241,13 +243,25 @@ function render() {
   var lg = '<span style="font-weight:600;font-family:var(--pharos-font);font-size:16px;margin-right:4px">Profil rerata, ' + withData + ' medium</span>' + (empty.length ? '<span style="color:var(--pharos-muted);font-size:13px">' + esc(empty.join(', ')) + ': belum ada data</span>' : '');
   if (comp) lg += '<span style="display:inline-flex;align-items:center;gap:6px"><svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true"><line x1="1" y1="5" x2="25" y2="5" stroke="#202729" stroke-width="3" stroke-linecap="round"/></svg>' + esc(comp.name) + ' (aktif)</span>';
   if (other) lg += '<span style="display:inline-flex;align-items:center;gap:6px"><svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true"><line x1="1" y1="5" x2="25" y2="5" stroke="#666666" stroke-width="2" stroke-dasharray="6 4" stroke-linecap="round"/></svg>' + esc(other.name) + '</span>';
-  st.sel.forEach(function (k) { var r = runBy(k); if (!r) return; var sy = sty(k); lg += '<span style="display:inline-flex;align-items:center;gap:6px"><svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><line x1="1" y1="7" x2="25" y2="7" stroke="' + sy.color + '" stroke-width="2" stroke-linecap="round"/><path d="' + shapePath(sy.shape, 7, 7, 4.2) + '" transform="translate(6 0)" fill="' + sy.color + '" stroke="#FFFFFF" stroke-width="1"/></svg>' + esc(r.code) + (r.variant ? ' ' + esc(r.variant) : '') + '</span>'; });
+  st.sel.forEach(function (k) { var r = runBy(k); if (!r) return; var sy = sty(k); lg += '<button type="button" class="lgb" data-hlk="' + esc(k) + '" aria-pressed="false" title="Klik untuk menyorot batch ini; klik lagi atau tekan Esc untuk mengembalikan"><svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><line x1="1" y1="7" x2="25" y2="7" stroke="' + sy.color + '" stroke-width="2" stroke-linecap="round"/><path d="' + shapePath(sy.shape, 7, 7, 4.2) + '" transform="translate(6 0)" fill="' + sy.color + '" stroke="#FFFFFF" stroke-width="1"/></svg>' + esc(r.code) + (r.variant ? ' ' + esc(r.variant) : '') + '</button>'; });
   lg += '<span style="display:inline-flex;align-items:center;gap:6px;color:var(--pharos-muted)"><svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true"><line x1="1" y1="5" x2="25" y2="5" stroke="#8E9496" stroke-width="1" stroke-dasharray="2 3"/></svg>85%</span>';
+  if (st.sel.length) lg += '<button type="button" class="btn-s" id="colorBtn" aria-haspopup="dialog">Warna batch</button>';   // F28
   $('legend').innerHTML = lg;
   var W = 400, H = 250, ml = 44, mr = 16, mt = 12, mb = 46, pw = W - ml - mr, ph = H - mt - mb;
-  function px(t) { return ml + t / maxT * pw; } function py(v) { return mt + (1 - v / 110) * ph; }
-  function pts(a) { var o = []; TM.forEach(function (t, i) { if (a[i] !== null && a[i] !== undefined) o.push(px(t).toFixed(1) + ',' + py(a[i]).toFixed(1)); }); return o.join(' '); }
-  var ticks = TM.filter(function (t) { return t === 0 || t % 10 === 0 || t === 45; });
+  var CH = UDTChart; st.cd = {};   // F28: py/px/ticks dihitung per medium di panelHtml (sumbu x mengikuti titik waktu data; sumbu y 125% atau naik otomatis)
+  function seriesFor(m) {
+    var oP = other && oRun && oRun.prof[m.id], cP = comp && cRun && cRun.prof[m.id], ser = [];
+    if (oP) ser.push({ kind: 'other', key: other.key, label: other.name, color: '#666666', dash: true, avg: oP.avg, w: 2 });
+    if (cP) ser.push({ kind: 'comp', key: comp.key, label: comp.name, color: '#202729', avg: cP.avg, w: 3 });
+    st.sel.forEach(function (k) {
+      var r = runBy(k), pf = r && r.prof[m.id], sy = sty(k); if (!pf || !cP || (!pf.valid && st.inc === 'valid')) return;
+      ser.push({ kind: 'batch', key: k, code: r.code, variant: r.variant || '', label: r.code + (r.variant ? ' ' + r.variant : ''), color: sy.color, shape: sy.shape, avg: pf.avg, w: 2 });
+    });
+    return ser;
+  }
+  var allV = []; D.media.forEach(function (m) { if (m.has) seriesFor(m).forEach(function (s) { s.avg.forEach(function (v) { allV.push(v); }); }); });
+  var YMAX = CH.niceYMax(allV);
+  function py(v) { return mt + (1 - Math.max(0, Math.min(v, YMAX)) / YMAX) * ph; }
   // F14: tepat 4 kartu 2x2. Tiga pertama = pH 1,2 / 4,5 / 6,8. Kartu keempat: Air bila ada data Air, selain itu Release bila ada data; bila keduanya ada = tab (bukan kartu kelima); bila tidak ada = kartu kosong berukuran sama.
   var firstThree = FIRST3.map(function (id) { return D.media.filter(function (m) { return m.id === id; })[0]; }).filter(Boolean);
   var rest = D.media.filter(function (m) { return FIRST3.indexOf(m.id) < 0; }), cand = rest.filter(function (m) { return m.has; });
@@ -257,29 +271,37 @@ function render() {
     var head = '<div class="ph"><div style="min-width:0"><h3>' + esc(m.name) + '</h3><div class="d">' + esc(m.desc) + '</div></div>' + (tabs || '') + '</div>';
     var art = '<article data-med="' + esc(m.id) + '">' + head;
     if (!m.has) return art + '<div class="plot empty"><div class="t">Belum ada data ' + esc(m.name) + ' untuk ' + esc(p.name) + '</div><div class="s">Kuadran ini terisi setelah satu run medium ' + esc(m.name) + ' ditambahkan.</div>' + (isWriter() ? '<a href="#form" data-addmed="' + esc(m.id) + '" style="display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--pharos-blue);border-radius:var(--pharos-radius);font-weight:600;font-size:13px;text-decoration:none">Tambah data ' + esc(m.name) + '</a>' : '') + '</div><div class="chips"></div></article>';
+    var ser = seriesFor(m), idxs = CH.unionIdx(ser.map(function (x) { return x.avg; }), TM), mins = idxs.map(function (i) { return TM[i]; }), maxT = mins[mins.length - 1] || 60;
+    function px(t) { return ml + CH.xFrac(t, maxT) * pw; }
+    function pts(a) { var o = []; idxs.forEach(function (i) { if (a[i] !== null && a[i] !== undefined) o.push(px(TM[i]).toFixed(1) + ',' + py(a[i]).toFixed(1)); }); return o.join(' '); }
+    st.cd[m.id] = { ser: ser, idxs: idxs, mins: mins, maxT: maxT, ml: ml, pw: pw, W: W, mt: mt, ph: ph, ymax: YMAX };
     var s = '<svg viewBox="0 0 400 250" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Profil disolusi rerata pada ' + esc(m.name) + '">';
-    [0, 25, 50, 75, 100].forEach(function (v) { s += '<line class="gl" x1="' + ml + '" y1="' + py(v).toFixed(1) + '" x2="' + (W - mr) + '" y2="' + py(v).toFixed(1) + '"/><text class="tk te" x="' + (ml - 6) + '" y="' + (py(v) + 3.5).toFixed(1) + '">' + v + '</text>'; });
-    ticks.forEach(function (t) { s += '<text class="tk tm" x="' + px(t).toFixed(1) + '" y="' + (mt + ph + 18) + '">' + t + '</text>'; });
+    CH.yTicks(YMAX).forEach(function (v) { s += '<line class="gl" x1="' + ml + '" y1="' + py(v).toFixed(1) + '" x2="' + (W - mr) + '" y2="' + py(v).toFixed(1) + '"/><text class="tk te" x="' + (ml - 6) + '" y="' + (py(v) + 3.5).toFixed(1) + '">' + v + '</text>'; });
+    mins.forEach(function (t) { s += '<line x1="' + px(t).toFixed(1) + '" y1="' + (mt + ph) + '" x2="' + px(t).toFixed(1) + '" y2="' + (mt + ph + 4) + '" stroke="#8E9496" stroke-width="1"/>'; });
+    CH.thinTicks(mins, maxT, pw).forEach(function (t) { s += '<text class="tk tm" x="' + px(t).toFixed(1) + '" y="' + (mt + ph + 18) + '">' + t + '</text>'; });
     s += '<line class="thr" x1="' + ml + '" y1="' + py(85).toFixed(1) + '" x2="' + (W - mr) + '" y2="' + py(85).toFixed(1) + '"/>';
     s += '<text class="tk thr-t" x="' + (ml + 4) + '" y="' + (py(85) - 5).toFixed(1) + '" style="text-anchor:start">85%</text>';   // F15: label garis 85% (>= 12 px)
-    var oP = oRun && oRun.prof[m.id], cP = cRun && cRun.prof[m.id], dots = '', chips = '';
-    if (oP) s += '<polyline class="ln w2 d1" points="' + pts(oP.avg) + '" stroke="#666666"/>';
-    if (cP) s += '<polyline class="ln w3" points="' + pts(cP.avg) + '" stroke="#202729"/>';
-    st.sel.forEach(function (k) {
-      var r = runBy(k), pf = r && r.prof[m.id], sy = sty(k); if (!pf || !cP || (!pf.valid && st.inc === 'valid')) return;
-      s += '<polyline class="ln w2" points="' + pts(pf.avg) + '" stroke="' + sy.color + '"/>';
-      TM.forEach(function (t, q) { if (q > 0 && pf.avg[q] !== null) dots += '<path class="dot" d="' + shapePath(sy.shape, px(t), py(pf.avg[q]), 3.6) + '" fill="' + sy.color + '"/>'; });
+    var dots = '', hits = '', chips = '';
+    ser.forEach(function (x) {
+      s += '<polyline class="ln w' + x.w + (x.dash ? ' d1' : '') + '" data-k="' + esc(x.key) + '" data-kind="' + x.kind + '" data-w="' + x.w + '" points="' + pts(x.avg) + '" stroke="' + x.color + '"/>';
+      if (x.kind !== 'batch') return;
+      var k = x.key, r = runBy(k);
+      TM.forEach(function (t, q) { if (q > 0 && x.avg[q] !== null && x.avg[q] !== undefined) dots += '<path class="dot" data-k="' + esc(k) + '" data-kind="batch" d="' + shapePath(x.shape, px(t), py(x.avg[q]), 3.6) + '" fill="' + x.color + '"/>'; });
+      hits += '<polyline data-hk="' + esc(k) + '" points="' + pts(x.avg) + '" fill="none" stroke="transparent" stroke-width="12" stroke-linejoin="round" pointer-events="stroke" style="cursor:pointer"/>';   // F28: area klik garis (sorotan)
       var c = cellOf(r, m.id); if (!c) return;
-      if (c.held) { chips += '<span class="chip k-pend" data-chip="' + esc(k) + '|' + esc(m.id) + '" title="Ditahan saat impor: ' + esc(c.held) + '"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="' + shapePath(sy.shape, 7, 7, 4.2) + '" fill="' + sy.color + '" stroke="#FFFFFF" stroke-width="1"/></svg>' + esc(r.code) + (r.variant ? ' ' + esc(r.variant) : '') + ' · ditahan</span>'; return; }   // F17 (F16-02): blok ditahan tanpa angka
+      var mk = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="' + shapePath(x.shape, 7, 7, 4.2) + '" fill="' + x.color + '" stroke="#FFFFFF" stroke-width="1"/></svg>';
+      var cap = esc(r.code) + (r.variant ? ' ' + esc(r.variant) : '');
+      if (c.held) { chips += '<span class="chip k-pend" role="button" tabindex="0" aria-pressed="false" data-hlk="' + esc(k) + '" data-chip="' + esc(k) + '|' + esc(m.id) + '" title="Ditahan saat impor: ' + esc(c.held) + '">' + mk + cap + ' · ditahan</span>'; return; }   // F17 (F16-02): blok ditahan tanpa angka
       // F14: chip = nilai RESMI yang sama dengan matriks, ekspor, dan cetak (c.f2 = Langkah 4, F17).
-      chips += '<span class="chip k-' + c.k + '" data-chip="' + esc(k) + '|' + esc(m.id) + '"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="' + shapePath(sy.shape, 7, 7, 4.2) + '" fill="' + sy.color + '" stroke="#FFFFFF" stroke-width="1"/></svg>' + esc(r.code) + (r.variant ? ' ' + esc(r.variant) : '') + ' \u00b7 ' + fmt(c.f2) + '</span>';
+      chips += '<span class="chip k-' + c.k + '" role="button" tabindex="0" aria-pressed="false" data-hlk="' + esc(k) + '" data-chip="' + esc(k) + '|' + esc(m.id) + '" title="Klik untuk menyorot batch ini">' + mk + cap + ' \u00b7 ' + fmt(c.f2) + '</span>';
     });
-    s += dots + '<text class="tk tm" x="' + (ml + pw / 2) + '" y="' + (H - 6) + '">Waktu (menit)</text></svg>';
-    return art + '<div class="plot">' + s + '</div><div class="chips">' + chips + '</div></article>';
+    s += dots + hits + '<text class="tk tm" x="' + (ml + pw / 2) + '" y="' + (H - 6) + '">Waktu (menit)</text></svg>';
+    return art + '<div class="plot" tabindex="0" role="group" data-med="' + esc(m.id) + '" aria-label="Grafik ' + esc(m.name) + '. Panah kiri dan kanan memilih menit, Esc menutup." aria-describedby="tt-' + esc(m.id) + '">' + s + '<div class="tt" id="tt-' + esc(m.id) + '" role="tooltip" hidden></div><span class="sr" aria-live="polite"></span></div><div class="chips">' + chips + '</div></article>';
   }
   var tabs4 = cand.length > 1 ? '<div class="tabs" role="tablist" aria-label="Medium kuadran keempat">' + cand.map(function (m) { return '<button type="button" role="tab" data-med4="' + esc(m.id) + '" aria-selected="' + (m.id === m4.id) + '">' + esc(m.name) + '</button>'; }).join('') + '</div>' : '';
   $('panels').innerHTML = firstThree.map(function (m) { return panelHtml(m, ''); }).join('') + (m4 ? panelHtml(m4, tabs4) : '');
-  $('chartNote').textContent = 'Angka pada label batch adalah f2 terhadap ' + (comp ? comp.name : '–') + '. Sumbu y: % terlarut rerata; sumbu x: menit.';
+  st.tipPlot = null; applyHl();   // F28
+  $('chartNote').textContent = 'Angka pada label batch adalah f2 terhadap ' + (comp ? comp.name : '–') + '. Sumbu y: % terlarut rerata; sumbu x: menit. Sumbu x mengikuti titik waktu data; sumbu y 0-125% (naik otomatis bila ada nilai lebih tinggi). Arahkan kursor atau tekan panah kiri/kanan pada grafik untuk melihat nilai tiap menit; klik nama batch atau garisnya untuk menyorot.';
   $('flagBody').innerHTML = fl.length ? fl.map(function (f) {
     return '<tr class="flagrow"><td style="padding-left:16px;font-weight:600">' + esc(f.batch) + '</td><td>' + esc(f.medium) + '</td><td><span class="chip" style="' + (TONE[f.tone] || TONE.info) + '">' + esc(f.type) + '</span></td><td style="padding-right:16px">' + esc(f.text) + '</td></tr>';
   }).join('') : '<tr class="flagrow"><td colspan="4" style="padding-left:16px;color:var(--pharos-muted)">Tidak ada temuan.</td></tr>';
@@ -292,6 +314,99 @@ function render() {
   ex += '<div role="group" aria-label="Data mentah" style="' + lk + '"><strong>Data mentah</strong><span style="' + ds + '">Satu baris per vessel dan titik waktu, untuk diolah sendiri.</span><span style="display:flex;gap:14px;margin-top:4px"><a role="menuitem" href="' + base + 'csv" style="color:var(--pharos-blue);font-weight:600">.csv</a><a role="menuitem" href="' + base + 'tsv" style="color:var(--pharos-blue);font-weight:600">.tsv</a></span></div>';
   $('expMenu').innerHTML = ex;
 }
+// ---------- F28: hover menit-kadar, sorotan batch, warna batch (logika murni di /compiler/chart.js) ----------
+function plotOf(el) { return el && el.closest ? el.closest('#panels .plot[data-med]') : null; }
+function hideTip() {
+  st.tipPlot = null; st.tipIdx = null;
+  [].forEach.call(document.querySelectorAll('#panels .tt'), function (t) { t.hidden = true; });
+  [].forEach.call(document.querySelectorAll('#panels svg .hv'), function (n) { n.remove(); });
+}
+function idxAt(plot, clientX) {
+  var cd = st.cd && st.cd[plot.getAttribute('data-med')], r = plot.querySelector('svg').getBoundingClientRect(); if (!cd || !r.width) return 0;
+  var x = (clientX - r.left) / r.width * cd.W; return UDTChart.nearestIdx(cd.mins, cd.maxT, Math.max(0, Math.min(1, (x - cd.ml) / cd.pw)));
+}
+function tipRowHtml(r) {
+  var sw = r.kind === 'batch' ? '<svg width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="1" y1="6" x2="23" y2="6" stroke="' + r.color + '" stroke-width="2"/><path d="' + shapePath(r.shape, 12, 6, 3.6) + '" fill="' + r.color + '" stroke="#FFFFFF"/></svg>'
+    : '<svg width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="1" y1="6" x2="23" y2="6" stroke="' + r.color + '" stroke-width="' + (r.kind === 'comp' ? 3 : 2) + '"' + (r.dash ? ' stroke-dasharray="6 4"' : '') + '/></svg>';
+  return '<div class="tt-r' + (r.has ? '' : ' no') + '">' + sw + '<span class="tt-n">' + esc(r.label) + '</span><b class="tt-v">' + esc(r.text) + '</b></div>';
+}
+function showTip(plot, i, announce) {
+  var cd = st.cd && st.cd[plot.getAttribute('data-med')]; if (!cd || !cd.mins.length) return;
+  i = Math.max(0, Math.min(cd.mins.length - 1, i));
+  if (st.tipPlot === plot && st.tipIdx === i && !announce) return;
+  hideTip(); st.tipPlot = plot; st.tipIdx = i;
+  var ti = cd.idxs[i], t = cd.mins[i], tt = UDTChart.tooltipRows(cd.ser, ti, t, fmtR), svg = plot.querySelector('svg'), tip = plot.querySelector('.tt');
+  var x = cd.ml + UDTChart.xFrac(t, cd.maxT) * cd.pw, yy = function (v) { return cd.mt + (1 - Math.max(0, Math.min(v, cd.ymax)) / cd.ymax) * cd.ph; };
+  var g = '<g class="hv" pointer-events="none"><line x1="' + x.toFixed(1) + '" y1="' + cd.mt + '" x2="' + x.toFixed(1) + '" y2="' + (cd.mt + cd.ph) + '" stroke="#202729" stroke-width="1" stroke-dasharray="3 2"/>';
+  cd.ser.forEach(function (s) { var v = s.avg[ti]; if (v !== null && v !== undefined) g += '<circle cx="' + x.toFixed(1) + '" cy="' + yy(v).toFixed(1) + '" r="5.5" fill="none" stroke="' + s.color + '" stroke-width="2"/>'; });
+  svg.insertAdjacentHTML('beforeend', g + '</g>');
+  tip.innerHTML = '<div class="tt-h">' + esc(tt.title) + '</div>' + tt.rows.map(tipRowHtml).join('');
+  tip.style.left = '0px'; tip.style.top = '0px'; tip.hidden = false;   // ukur dari pojok kiri agar lebar tidak terpotong sebelum diposisikan
+  var pr = plot.getBoundingClientRect(), sr = svg.getBoundingClientRect(), pos = UDTChart.placeTip((sr.left - pr.left) + x * sr.width / cd.W, pr.width, pr.height, tip.offsetWidth, tip.offsetHeight, 12);
+  tip.style.left = pos.left + 'px'; tip.style.top = pos.top + 'px'; tip.setAttribute('data-flip', pos.flipped ? '1' : '0');
+  if (announce) plot.querySelector('.sr').textContent = UDTChart.ariaText(tt);
+}
+function startIdx(plot) { var cd = st.cd && st.cd[plot.getAttribute('data-med')]; return cd && cd.mins.length > 1 ? 1 : 0; }
+function applyHl() {   // sorotan satu batch: garis lain opacity 0,2 dan garis sorotan lebih tebal; pembanding tetap terbaca (0,55); berlaku di semua kartu
+  if (st.hl && st.sel.indexOf(st.hl) < 0) st.hl = null;
+  [].forEach.call(document.querySelectorAll('#panels [data-k]'), function (n) {
+    var s = UDTChart.lineStyle(n.getAttribute('data-kind'), n.getAttribute('data-k'), st.hl);
+    n.style.opacity = st.hl ? String(s.opacity) : '';
+    if (n.tagName.toLowerCase() === 'polyline') n.style.strokeWidth = st.hl ? String(Number(n.getAttribute('data-w')) * s.w) : '';
+  });
+  [].forEach.call(document.querySelectorAll('[data-hlk]'), function (n) { var on = !!st.hl && st.hl === n.getAttribute('data-hlk'); n.setAttribute('aria-pressed', on ? 'true' : 'false'); n.classList.toggle('hl', on); });
+}
+function toggleHl(k) { st.hl = st.hl === k ? null : k; applyHl(); }
+(function initChartUi() {
+  var pn = $('panels');
+  pn.addEventListener('pointermove', function (e) { if (e.pointerType === 'touch') return; var p = plotOf(e.target); if (!p) { hideTip(); return; } showTip(p, idxAt(p, e.clientX)); });
+  pn.addEventListener('pointerleave', function (e) { if (e.pointerType !== 'touch') hideTip(); });
+  pn.addEventListener('pointerdown', function (e) { if (e.pointerType !== 'touch') return; var p = plotOf(e.target); if (p) showTip(p, idxAt(p, e.clientX)); });
+  document.addEventListener('pointerdown', function (e) { if (!e.target.closest || !e.target.closest('#panels .plot')) hideTip(); });
+  pn.addEventListener('focusin', function (e) { var p = e.target.classList && e.target.classList.contains('plot') ? e.target : null; if (p && p.matches(':focus-visible') && st.tipPlot !== p) showTip(p, startIdx(p), true); });
+  pn.addEventListener('focusout', function (e) { if (e.target.classList && e.target.classList.contains('plot')) hideTip(); });
+  pn.addEventListener('keydown', function (e) {
+    var p = e.target.classList && e.target.classList.contains('plot') ? e.target : null; if (!p) return;
+    var cd = st.cd && st.cd[p.getAttribute('data-med')]; if (!cd || !cd.mins.length) return;
+    var cur = st.tipPlot === p ? st.tipIdx : startIdx(p), to = null;
+    if (e.key === 'ArrowRight') to = cur + 1; else if (e.key === 'ArrowLeft') to = cur - 1; else if (e.key === 'Home') to = 0; else if (e.key === 'End') to = cd.mins.length - 1;
+    if (to === null) return; e.preventDefault(); showTip(p, to, true);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || $('dlgRoot').firstChild) return;
+    hideTip(); if (st.hl) { st.hl = null; applyHl(); }
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('#colorBtn')) { colorDialog(); return; }
+    var h = e.target.closest && e.target.closest('[data-hk],[data-hlk]'); if (h) toggleHl(h.getAttribute('data-hk') || h.getAttribute('data-hlk'));
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.chip[data-hlk]')) { e.preventDefault(); toggleHl(e.target.getAttribute('data-hlk')); }
+  });
+})();
+function colorDialog() {
+  var keys = st.sel.slice(), CH = UDTChart;
+  var rows = keys.map(function (k) {
+    var r = runBy(k); if (!r) return ''; var sy = sty(k), lab = esc(r.code) + (r.variant ? ' ' + esc(r.variant) : '');
+    return '<div class="clr-row" data-crow="' + esc(k) + '"><div class="clr-n"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="' + shapePath(sy.shape, 7, 7, 4.2) + '" fill="' + sy.color + '" data-cmark="1"/></svg><b>' + lab + '</b></div>' +
+      '<label class="clr-p">Warna bebas <input type="color" data-cpick="' + esc(k) + '" value="' + sy.color.toLowerCase() + '" aria-label="Warna bebas untuk ' + lab + '"></label>' +
+      '<div class="clr-sw" role="group" aria-label="Palet aman buta warna untuk ' + lab + '">' + CH.PALETTE.map(function (c) { return '<button type="button" class="swatch" data-cs="' + c.hex + '" data-ck="' + esc(k) + '" style="background:' + c.hex + '" aria-label="' + c.name + ' ' + c.hex + '" title="' + c.name + ' ' + c.hex + '"></button>'; }).join('') + '</div></div>';
+  }).join('');
+  dialog('Warna batch pada grafik', '<p style="margin:0 0 10px;font-size:13.5px">Warna garis, legenda, dan chip mengikuti pilihan Anda. Pilihan disimpan di peramban ini (per produk dan batch). Warna yang kontrasnya di bawah 3:1 terhadap latar grafik disesuaikan otomatis.</p>' + rows +
+    '<div id="clrMsg" role="status" aria-live="polite" style="min-height:20px;font-size:13px;margin:8px 0"></div><button type="button" class="btn-s" id="clrReset" style="min-height:44px;padding:0 14px">Kembalikan warna standar</button>', [{ text: 'Selesai', value: 1, primary: true }]);
+  var body = $('dlgBody'), msg = function (t) { $('clrMsg').textContent = t; };
+  function sync() { [].forEach.call(body.querySelectorAll('[data-cpick]'), function (i) { var k = i.getAttribute('data-cpick'); i.value = sty(k).color.toLowerCase(); var mk = i.closest('.clr-row').querySelector('[data-cmark]'); if (mk) mk.setAttribute('fill', sty(k).color); }); }
+  function pick(k, hex) {
+    var f = CH.fixColor(hex); if (!f) return; setUserColor(k, f.hex); render(); sync();
+    msg(f.adjusted ? 'Warna digelapkan menjadi ' + f.hex + ' agar kontras garis minimal 3:1 terhadap latar.' : 'Warna ' + f.hex + ' dipakai.');
+  }
+  body.addEventListener('change', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-cpick'); if (k) pick(k, e.target.value); });
+  body.addEventListener('click', function (e) {
+    var s = e.target.closest('[data-cs]'); if (s) { pick(s.getAttribute('data-ck'), s.getAttribute('data-cs')); return; }
+    if (e.target.closest('#clrReset')) { keys.forEach(function (k) { setUserColor(k, ''); }); render(); sync(); msg('Warna standar dikembalikan.'); }
+  });
+}
+
 document.addEventListener('click', function (e) {
   var b = e.target.closest('[data-comp]'); if (b) { st.comp = b.getAttribute('data-comp'); st.fresh = null; render(); return; }
   var dl = e.target.closest('[data-dl]');

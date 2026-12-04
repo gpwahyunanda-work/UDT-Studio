@@ -1,0 +1,23 @@
+/* F28: grafik Compiler: tooltip menit-kadar, sorotan batch, pemilih warna. Latar plot selalu putih (SVG), jadi tooltip memakai warna tetap terang. */
+#panels .plot{position:relative}
+#panels .plot:focus-visible{outline:2px solid var(--pharos-blue);outline-offset:2px}
+#panels .tt{position:absolute;width:max-content;z-index:5;min-width:150px;max-width:78%;padding:8px 10px;background:#FFFFFF;color:#202729;border:1px solid #6E7387;border-radius:var(--pharos-radius);box-shadow:0 2px 8px rgba(20,24,31,.25);font-size:12.5px;line-height:1.35;pointer-events:none;font-family:var(--pharos-font)}
+#panels .tt[hidden]{display:none}
+#panels .tt-h{font-weight:700;font-size:13px;margin-bottom:4px}
+#panels .tt-r{display:flex;align-items:center;gap:6px;padding:1px 0;font-variant-numeric:tabular-nums}
+#panels .tt-r svg{flex:none}
+#panels .tt-n{flex:1;min-width:0;overflow-wrap:anywhere}
+#panels .tt-v{margin-left:8px}
+#panels .tt-r.no .tt-v{font-weight:400;color:#4A4F55}
+.lgb{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:2px 8px;border:1px solid transparent;border-radius:var(--pharos-radius);background:transparent;color:inherit;font:inherit;cursor:pointer}
+.lgb:hover{border-color:var(--pharos-control)}
+.lgb.hl,.chip.hl{outline:2px solid var(--pharos-blue);outline-offset:1px}
+.chip[data-hlk]{cursor:pointer}
+.clr-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 0;border-bottom:1px solid var(--pharos-line)}
+.clr-n{display:flex;align-items:center;gap:6px;min-width:120px}
+.clr-p{display:flex;align-items:center;gap:6px;font-size:13px}
+.clr-p input[type=color]{width:44px;height:36px;padding:2px;border:1px solid var(--pharos-control);border-radius:var(--pharos-radius);background:var(--pharos-white);cursor:pointer}
+.clr-sw{display:flex;flex-wrap:wrap;gap:4px}
+.swatch{width:32px;height:32px;border:2px solid var(--pharos-white);border-radius:var(--pharos-radius);box-shadow:0 0 0 1px var(--pharos-control);cursor:pointer}
+.swatch:hover{box-shadow:0 0 0 2px var(--pharos-blue)}
+#panels .plot .tt svg{width:24px;height:12px;flex:none}
