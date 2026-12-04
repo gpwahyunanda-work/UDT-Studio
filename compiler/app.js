@@ -530,7 +530,7 @@ function cbMove(id, d) {
   st2.active = (st2.active + d + st2.list.length) % st2.list.length;
   Array.prototype.forEach.call(ul.querySelectorAll('[role=option]'), function (li, i) { var on = i === st2.active; li.setAttribute('aria-selected', on ? 'true' : 'false'); li.style.background = on ? 'var(--pharos-blue-tint)' : ''; if (on) { $(id).setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } });
 }
-function cbPick(id, i) { var st2 = cbState[id]; if (!st2 || st2.list[i] === undefined) return; $(id).value = st2.list[i]; cbClose(id); $(id).dispatchEvent(new Event('input', { bubbles: true })); $(id).focus(); }
+function cbPick(id, i) { var st2 = cbState[id]; if (!st2 || st2.list[i] === undefined) return; cbState[id].picking = true; $(id).value = st2.list[i]; $(id).dispatchEvent(new Event('input', { bubbles: true })); cbState[id].picking = false; cbClose(id); $(id).focus(); }
 Object.keys(CBX).forEach(function (id) {
   var el = $(id), ul = $('lb-' + id.replace('f-', ''));
   el.addEventListener('keydown', function (e) {
@@ -541,7 +541,7 @@ Object.keys(CBX).forEach(function (id) {
     else if (e.key === 'Escape') { if (open) { e.preventDefault(); e.stopPropagation(); cbClose(id); } }
     else if (e.key === 'Tab') cbClose(id);
   });
-  el.addEventListener('input', function () { if (document.activeElement === el) cbOpen(id, el.value === '' ? '' : el.value); });
+  el.addEventListener('input', function () { if (cbState[id] && cbState[id].picking) return; if (document.activeElement === el) cbOpen(id, el.value === '' ? '' : el.value); });
   el.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== el && !ul.contains(document.activeElement)) cbClose(id); }, 120); });
   ul.addEventListener('mousedown', function (e) { var li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); cbPick(id, Number(li.getAttribute('data-i'))); } });
 });
@@ -566,7 +566,7 @@ function buildGrid(keep) {
   }
   [['avg', 'Rata-rata'], ['min', 'Min'], ['max', 'Maks'], ['rsd', 'RSD (%)']].forEach(function (s) {
     h += '<tr style="background:var(--pharos-white)"><th scope="row" style="padding:6px 8px;font-size:12.5px;font-weight:600;color:var(--pharos-slate);text-align:left">' + s[1] + '</th>';
-    TP.forEach(function (t, c) { h += '<td id="s-' + s[0] + '-' + c + '" style="' + TD_STAT + '">' + (c === 0 ? (s[0] === 'rsd' ? '' : '0,0') : '') + '</td>'; });
+    TP.forEach(function (t, c) { h += '<td id="s-' + s[0] + '-' + c + '" style="' + TD_STAT + '">' + (c === 0 ? (s[0] === 'rsd' ? '' : '0') : '') + '</td>'; });
     h += '</tr>';
   });
   $('grid').innerHTML = h + '</tbody>';
