@@ -1,11 +1,11 @@
 # ERD UDT Apps: tabel relasi (sumber kebenaran teks)
 
-Versi 0.4, 26 Nov 2026. Dibuat dari skema nyata: migrasi `db/migrations/0001` sampai `0006`, diterapkan ke PostgreSQL 17 sementara lalu dibaca dari katalog sistem (`pg_catalog`). Gambar ERD ada di halaman ERD pada menu Architecture; bila gambar dan tabel ini berbeda, tabel inilah yang benar.
+Versi 0.5, 4 Des 2026 (F27: migrasi 0009 peran, 0010 approval). Dibuat dari skema nyata: migrasi `db/migrations/0001` sampai `0010`, diterapkan ke PostgreSQL 17 sementara lalu dibaca dari katalog sistem (`pg_catalog`). Gambar ERD ada di halaman ERD pada menu Architecture; bila gambar dan tabel ini berbeda, tabel inilah yang benar. Catatan F27: gambar `erd.html` dibuat sebelum F27 dan belum memuat dua tabel approval (`batch_approval`, `batch_approval_history`); gambar perlu dibuat ulang dengan alat penghasilnya.
 
 ## Ringkasan
 
-- Tabel dasar: **23** (22 tabel awal ditambah `app_user` dari migrasi 0005). Angka ini adalah hasil pembacaan skema.
-- Relasi kunci asing (FK): **33**. Semua digambar di ERD. Lima di antaranya kunci gabungan (`run`→`batch`, `run`→`medium`, `comparison`→`run` dua kali, `run_value`→`run_timepoint`).
+- Tabel dasar: **25** (23 tabel sebelumnya ditambah `batch_approval` dan `batch_approval_history` dari migrasi 0010). Angka ini adalah hasil pembacaan skema.
+- Relasi kunci asing (FK): **36**. Semua digambar di ERD. Lima di antaranya kunci gabungan (`run`→`batch`, `run`→`medium`, `comparison`→`run` dua kali, `run_value`→`run_timepoint`).
 - Dua tampilan (view), bukan tabel: `run_visible` (run yang tidak dihapus atau ditimpa) dan `analyst_identity` (0005).
 - Tanpa referensi diri (self-reference): tidak ada.
 - Semua FK berperilaku NO ACTION saat induk dihapus; aplikasi tidak punya hak DELETE (hak peran `udt_app`: `db/migrations/0001_compile.sql` bagian Hak akses).
@@ -20,6 +20,7 @@ Versi 0.4, 26 Nov 2026. Dibuat dari skema nyata: migrasi `db/migrations/0001` sa
 | Impor dan push | `import_run` (5), `studio_push` (6), `import_check` (3), `import_note` (6) |
 | Run dan nilai | `run` (16), `run_timepoint` (3), `run_value` (4), `run_removal` (7), `run_source_block` (13) |
 | Perbandingan | `conclusion_code` (2), `comparison` (11), `comparison_point` (3) |
+| Approval | `batch_approval` (6), `batch_approval_history` (10) |
 
 ## Relasi (FK)
 
@@ -60,6 +61,9 @@ Arah baca: tiap baris tabel asal menunjuk ke satu baris tabel tujuan. Kolom kard
 | 31 | Perbandingan | `comparison.ref_run_id, medium_id` | `run.run_id, medium_id` | tepat 1 (NOT NULL) | 0 sampai banyak | tidak | ya | tidak | `db/migrations/0001_compile.sql:128-144` |
 | 32 | Perbandingan | `comparison.test_run_id, medium_id` | `run.run_id, medium_id` | tepat 1 (NOT NULL) | 0 sampai banyak | tidak | ya | tidak | `db/migrations/0001_compile.sql:128-144` |
 | 33 | Perbandingan | `comparison_point.comparison_id` | `comparison.comparison_id` | tepat 1 (NOT NULL) | 0 sampai banyak | ya | tidak | tidak | `db/migrations/0001_compile.sql:146-151` |
+| 34 | Approval | `batch_approval.compile_id` | `compile.compile_id` | tepat 1 (NOT NULL) | 0 sampai banyak | tidak | tidak | tidak | `db/migrations/0010_f27_approval.sql` |
+| 35 | Approval | `batch_approval_history.approval_id` | `batch_approval.approval_id` | tepat 1 (NOT NULL) | 0 sampai banyak | tidak | tidak | tidak | `db/migrations/0010_f27_approval.sql` |
+| 36 | Approval | `batch_approval_history.actor_user_id` | `app_user.user_id` | 0 atau 1 (kolom boleh kosong) | 0 sampai banyak | tidak | tidak | tidak | `db/migrations/0010_f27_approval.sql` |
 
 ## Kunci tiap tabel
 
@@ -88,10 +92,12 @@ Arah baca: tiap baris tabel asal menunjuk ke satu baris tabel tujuan. Kolom kard
 | `conclusion_code` | Perbandingan | 2 | code | - | `db/migrations/0001_compile.sql:14-17` |
 | `comparison` | Perbandingan | 11 | comparison_id | (test_run_id, ref_run_id) | `db/migrations/0001_compile.sql:128-144` |
 | `comparison_point` | Perbandingan | 3 | comparison_id, seq | - | `db/migrations/0001_compile.sql:146-151` |
+| `batch_approval` | Approval | 6 | approval_id | (compile_id, batch_no, variant) | `db/migrations/0010_f27_approval.sql` |
+| `batch_approval_history` | Approval | 10 | history_id | - | `db/migrations/0010_f27_approval.sql` |
 
 ## Cara tabel ini dibuat dan diperiksa
 
 1. Migrasi 0001 sampai 0006 diterapkan berurutan ke database kosong sementara (PostgreSQL 17).
 2. Kolom, tipe, PK, UNIQUE, dan FK dibaca dari `pg_attribute` dan `pg_constraint` (bukan dari dokumen DS).
-3. Gambar ERD dibuat dari data yang sama; jumlah garis gambar sama dengan jumlah baris relasi di atas (33).
+3. Gambar ERD dibuat dari data yang sama; jumlah garis gambar sama dengan jumlah baris relasi di atas (36).
 4. Berkas CSV pasangan: `ERD_relasi.csv` (kolom sama, UTF-8 dengan BOM).

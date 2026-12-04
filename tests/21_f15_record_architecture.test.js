@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { createTestDb, ADMIN } from './helpers/db.js';
-import { Client, loggedIn, readerLoggedIn, adminLoggedIn } from './helpers/http.js';
+import { Client, loggedIn, readerLoggedIn, adminLoggedIn, formdevLoggedIn, loginAs } from './helpers/http.js';
 import { REPO, loadWorkbook, hasFixtures } from './helpers/fixtures.js';
 import { readWorkbook } from '../server/import/sheetReader.js';
 import { TABLES, WRITE, FORBIDDEN, PAGE_SIZE, CSV_CAP, csvCell, csvTable } from '../server/record.js';
@@ -27,10 +27,10 @@ import { check } from '../scripts/check_exposure.mjs';
 
 const E10 = ['Empagliflozin10', 'Development of Empagliflozin 10 mg Tablet.xlsx'], V20 = ['Vastrol20', 'Development of Vastrol 20 mg Tablet.xlsx', ['pH_1_2', 'pH_4_5', 'pH_6_8']];
 const orig = { error: console.error, log: console.log, warn: console.warn };
-let db, A, W, R;
+let db, A, W, R, FD, AN;
 const opt = { skip: hasFixtures ? false : 'fixture data/sheets/csv tidak ada' };
 const REC = '/api/record/tables';
-const ROLES = () => ({ pembaca: R, penulis: W, admin: A });
+const ROLES = () => ({ pembaca: R, formdev: FD, andev: AN, admin: A });   // F27: W = admin penulis data master (tulis Record hanya admin)
 const names = Object.keys(TABLES);
 const body = (o = {}) => ({ analyst_name: 'Siti Nurhaliza', reason: 'Koreksi uji F15', ...o });
 const rows = async (c, t, qs = '') => { const r = await c.get(`${REC}/${t}${qs}`); assert.equal(r.status, 200, `${t}${qs} ${JSON.stringify(r.json)}`); return r.json; };
@@ -39,16 +39,16 @@ const one = async (c, t, qs) => { const j = await rows(c, t, qs); assert.ok(j.ro
 before(async () => {
   for (const k of Object.keys(orig)) console[k] = () => {};
   db = await createTestDb('f15');
-  A = await adminLoggedIn('10.15.0.1'); W = await loggedIn('Penulis F15', '10.15.0.2'); R = await readerLoggedIn('10.15.0.3');
+  A = await adminLoggedIn('10.15.0.1'); W = await loginAs('Penulis F15', 'admin', '10.15.0.2'); AN = await loggedIn('Andev F15', '10.15.0.4'); FD = await formdevLoggedIn('10.15.0.5'); R = await readerLoggedIn('10.15.0.3');
   if (hasFixtures) for (const x of [E10, V20]) { const r = await A.post('/api/imports', readWorkbook(loadWorkbook(...x))); assert.equal(r.status, 201, JSON.stringify(r.json)); }
 });
 after(async () => { Object.assign(console, orig); await db.drop(); });
 
 // ---------------------------------------------------------------- A. daftar putih = katalog nyata
-test('A1 daftar putih: 23 tabel dasar; kolom tampil + kolom disembunyikan = kolom nyata di katalog; kolom rahasia tidak ada di daftar tampil', async () => {
+test('A1 daftar putih: 25 tabel dasar; kolom tampil + kolom disembunyikan = kolom nyata di katalog; kolom rahasia tidak ada di daftar tampil', async () => {
   const cat = (await db.owner.query("SELECT table_name, array_agg(column_name::text ORDER BY ordinal_position) cols FROM information_schema.columns WHERE table_schema='public' AND table_name IN (SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') GROUP BY 1")).rows;
   assert.deepEqual(cat.map((r) => r.table_name).sort(), [...names].sort(), 'tabel dasar di basis data = daftar putih (tabel baru wajib diputuskan)');
-  assert.equal(names.length, 23);
+  assert.equal(names.length, 25);
   for (const r of cat) {
     const t = TABLES[r.table_name], shown = t.cols.filter((c) => !c.virtual).map((c) => c.name);
     assert.deepEqual([...shown, ...t.hidden].sort(), [...r.cols].sort(), `kolom ${r.table_name}: tiap kolom harus diputuskan (tampil atau disembunyikan)`);
@@ -72,9 +72,9 @@ test('B1 matriks BACA tabel x peran: tanpa login 401; admin-only (app_user, audi
       const csv = await c.get(`${REC}/${n}/csv`); assert.equal(csv.status, want, `csv ${role} ${n}`); cells++;
     }
   }
-  assert.ok(cells >= 23 * 7);
-  const lw = (await W.get(REC)).json.tables.map((t) => t.name), la = (await A.get(REC)).json.tables.map((t) => t.name);
-  assert.equal(la.length, 23); assert.deepEqual(lw.filter((n) => TABLES[n].admin), []); assert.equal(lw.length, 18);
+  assert.ok(cells >= 25 * 5);
+  const lw = (await AN.get(REC)).json.tables.map((t) => t.name), la = (await A.get(REC)).json.tables.map((t) => t.name);
+  assert.equal(la.length, 25); assert.deepEqual(lw.filter((n) => TABLES[n].admin), []); assert.equal(lw.length, 20);
   assert.deepEqual(new Set((await R.get(REC)).json.tables.map((t) => t.name)), new Set(lw));
 });
 
@@ -84,9 +84,10 @@ test('B2 matriks TULIS tabel x peran: pembaca 403; penulis/admin hanya pada tabe
     const probes = [['POST', `${REC}/${n}/rows`, body({ values: {} })], ['PATCH', `${REC}/${n}/rows/1`, body({ row_token: 'a'.repeat(32), changes: { x: 1 } })], ['POST', `${REC}/${n}/rows/1/delete`, body({ row_token: 'a'.repeat(32) })], ['POST', `${REC}/${n}/rows/1/restore`, body({ row_token: 'a'.repeat(32) })]];
     for (const [m, p, b] of probes) {
       assert.equal((await R.call(m, p, b)).status, 403, `pembaca ${m} ${p}`);
-      for (const [role, c] of [['penulis', W], ['admin', A]]) {
+      for (const [role, c] of [['formdev', FD], ['andev', AN], ['admin', A]]) {
         const r = await c.call(m, p, b);
-        if (TABLES[n].admin && role !== 'admin') assert.equal(r.status, 403, `${role} ${m} ${p}`);
+        if (role !== 'admin') assert.equal(r.status, 403, `${role} ${m} ${p}`);   // F27: tulis Record hanya admin
+        else if (TABLES[n].admin && role !== 'admin') assert.equal(r.status, 403, `${role} ${m} ${p}`);
         else if (!wr.has(n)) { assert.equal(r.status, 403, `${role} ${m} ${p} ${JSON.stringify(r.json)}`); assert.equal(r.json.read_only, true); }
         else assert.ok(![401, 403].includes(r.status) || (r.json && r.json.read_only), `${role} ${m} ${p} -> ${r.status}`);
       }
@@ -95,7 +96,7 @@ test('B2 matriks TULIS tabel x peran: pembaca 403; penulis/admin hanya pada tabe
   for (const n of ['run_value', 'run_timepoint', 'comparison', 'comparison_point']) { const r = await W.patch(`${REC}/${n}/rows/1`, body({ row_token: 'a'.repeat(32), changes: { pct: 1 } })); assert.equal(r.status, 403); assert.equal(r.json.action.label, 'Perbaiki lewat Studio/Timpa'); assert.equal(r.json.action.href, '/studio'); }
   const meta = (await W.get(`${REC}/run_value`)).json.table; assert.equal(meta.readonly.action.label, 'Perbaiki lewat Studio/Timpa'); assert.equal(meta.can_write, false);
   assert.equal((await R.get(`${REC}/compile`)).json.table.can_write, false, 'pembaca: tidak ada kontrol tulis');
-  assert.equal((await W.get(`${REC}/compile`)).json.table.can_write, true);
+  assert.equal((await W.get(`${REC}/compile`)).json.table.can_write, true); assert.equal((await AN.get(`${REC}/compile`)).json.table.can_write, false, 'F27: andev tidak menulis master');
   // admin tidak bisa mengubah akun/hash dari Record
   for (const p of [['POST', `${REC}/app_user/rows`, body({ values: { email: 'x@y.id' } })], ['PATCH', `${REC}/app_user/rows/1`, body({ row_token: 'a'.repeat(32), changes: { password_hash: 'x' } })]]) { const r = await A.call(p[0], p[1], p[2]); assert.equal(r.status, 403); assert.equal(r.json.read_only, true); }
 });
@@ -303,7 +304,7 @@ test('H1 /record: tanpa sesi halaman masuk; semua peran melihat kerangka (sideba
 });
 
 test('H2 /architecture: daftar kartu dengan filter analis/teknis, 9 diagram dari index.json, sidebar sama; diagram disajikan sama-asal (SAMEORIGIN) hanya setelah masuk; ERD punya halaman tabel relasi teks', async () => {
-  const r = await R.get('/architecture'); assert.equal(r.status, 200); assert.match(r.text, /<a href="\/architecture" aria-current="page">/); assert.match(r.text, /id="udtSide"/);
+  const r = await A.get('/architecture'); assert.equal(r.status, 200); assert.match(r.text, /<a href="\/architecture" aria-current="page">/); assert.match(r.text, /id="udtSide"/);
   assert.equal((r.text.match(/class="arc-card"/g) || []).length, IDX.diagram.length); assert.equal(IDX.diagram.length, 9);
   const an = IDX.diagram.filter((d) => d.tingkat === 'analis').length, te = IDX.diagram.filter((d) => d.tingkat === 'teknis').length;
   assert.equal((r.text.match(/data-level="analis"/g) || []).length, an); assert.equal((r.text.match(/data-level="teknis"/g) || []).length, te); assert.ok(an >= 3 && te >= 3);
@@ -315,7 +316,7 @@ test('H2 /architecture: daftar kartu dengan filter analis/teknis, 9 diagram dari
     assert.equal(f.headers.get('x-content-type-options'), 'nosniff'); assert.equal(f.headers.get('cache-control'), 'private, no-store');
     assert.equal(createHash('sha256').update(Buffer.from(readFileSync(join(REPO, 'architecture', d.berkas), 'utf8').split(String.fromCharCode(13, 10)).join(String.fromCharCode(10)))).digest('hex'), d.sha256, 'index.json cocok dengan berkas ' + d.berkas);
   }
-  const rel = await R.get('/architecture/erd-relasi'); assert.equal(rel.status, 200); assert.match(rel.text, /<table>/); assert.match(rel.text, /app_user\.analyst_id/); assert.equal((rel.text.match(/<tr><td>\d+<\/td>/g) || []).length, 33, '33 baris relasi FK tampil sebagai tabel teks'); assert.match(rel.text, /id="udtSide"/);
+  const rel = await A.get('/architecture/erd-relasi'); assert.equal(rel.status, 200); assert.match(rel.text, /<table>/); assert.match(rel.text, /app_user\.analyst_id/); assert.equal((rel.text.match(/<tr><td>\d+<\/td>/g) || []).length, 36, '36 baris relasi FK tampil sebagai tabel teks'); assert.match(rel.text, /id="udtSide"/);
   const ix = await W.get('/architecture/index.json'); assert.equal(ix.json.diagram.length, 9);
   for (const p of ['/architecture/../server/app.js', '/architecture/%2e%2e/server/app.js', '/architecture/tidak-ada.html', '/architecture/..%5cserver%5capp.js', '/architecture/%00.html']) { const x = await W.get(p); assert.ok([404, 400].includes(x.status), `${p} -> ${x.status}`); assert.doesNotMatch(String(x.text), /routeRecord/); }
   assert.equal((await W.call('POST', '/architecture/erd.html', {})).status, 405);

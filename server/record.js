@@ -18,6 +18,7 @@ const RO = {
   terukur: { kind: 'terukur', note: NOTE_RUN, action: { label: 'Perbaiki lewat Studio/Timpa', href: '/studio' } },
   turunan: { kind: 'turunan', note: NOTE_DER, action: { label: 'Perbaiki lewat Studio/Timpa', href: '/studio' } },
   jejak: { kind: 'jejak', note: 'Ditulis otomatis oleh aplikasi sebagai bukti asal dan jejak; tidak diedit di Record.' },
+  approval: { kind: 'jejak', note: 'Status approval dikelola di Compiler (tombol Kelola pada kolom Status Approval); riwayat hanya bertambah dan tidak diedit di Record.' },
   kode: { kind: 'kode', note: 'Tabel kode baku; berubah hanya lewat migrasi basis data.' },
   akun: { kind: 'akun', note: 'Akun dikelola di panel Pengguna (admin). Record tidak pernah menampilkan atau mengubah kata sandi, hash, atau sesi.' },
 };
@@ -46,6 +47,8 @@ export const TABLES = {
   studio_push: { label: 'studio_push (kiriman Studio)', group: 'Impor dan push', pk: ['push_id'], cols: C('push_id:uuid compile_id:int analyst_id:int payload_sha256:text received_at:ts outcome:text'), fk: { compile_id: 'compile.compile_id', analyst_id: 'analyst.analyst_id' }, hidden: [], dir: 'desc', ro: RO.jejak },
   comparison: { label: 'comparison (perbandingan f2)', group: 'Perbandingan', pk: ['comparison_id'], cols: C('comparison_id:int medium_id:int test_run_id:int ref_run_id:int total_sq:num n_points:int f2:num conclusion_code:text conclusion_printed:text conclusion_is_printed:bool f2_source:text'), fk: { medium_id: 'medium.medium_id', test_run_id: 'run.run_id', ref_run_id: 'run.run_id', conclusion_code: 'conclusion_code.code' }, hidden: [], dir: 'asc', ro: RO.turunan },
   comparison_point: { label: 'comparison_point (selisih kuadrat)', group: 'Perbandingan', pk: ['comparison_id', 'seq'], cols: C('comparison_id:int seq:int sq_diff:num'), fk: { comparison_id: 'comparison.comparison_id' }, hidden: [], dir: 'asc', ro: RO.turunan },
+  batch_approval: { label: 'batch_approval (status approval per batch)', group: 'Approval', pk: ['approval_id'], cols: C('approval_id:int compile_id:int batch_no:text variant:text status:text status_at:ts'), fk: { compile_id: 'compile.compile_id' }, hidden: [], dir: 'desc', ro: RO.approval },
+  batch_approval_history: { label: 'batch_approval_history (riwayat approval)', group: 'Approval', pk: ['history_id'], cols: C('history_id:int approval_id:int action:text from_status:text to_status:text officer_name:text officer_title:text note:text actor_user_id:int at_utc:ts'), fk: { approval_id: 'batch_approval.approval_id', actor_user_id: 'app_user.user_id' }, hidden: [], dir: 'desc', ro: RO.approval },
   // ---- hanya admin ----
   app_user: { label: 'app_user (akun)', group: 'Akun dan audit', admin: true, pk: ['user_id'], cols: C('user_id:int display_name:text email:text role:text is_active:bool'), fk: {}, hidden: ['password_hash', 'token_version', 'must_change_password', 'last_login_at', 'created_at', 'analyst_id', 'is_system', 'username'], dir: 'asc', ro: RO.akun },
   audit_event: { label: 'audit_event (jejak audit)', group: 'Akun dan audit', admin: true, pk: ['event_id'], cols: C('event_id:int at_utc:ts analyst_id:int user_id:int action:text entity_type:text entity_id:int reason:text request_id:text'), fk: { analyst_id: 'analyst.analyst_id', user_id: 'app_user.user_id' }, hidden: ['ip_hash'], dir: 'desc', ro: RO.jejak },
