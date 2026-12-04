@@ -661,33 +661,16 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (
     $('tabPaste').style.display = name === 'paste' ? 'flex' : 'none'; $('tabImport').style.display = name === 'import' ? 'flex' : 'none';
   });
 });
-$('pasteGo').addEventListener('click', function () {   // klien hanya mengurai teks tempel; semua perhitungan di server
-  var lines = $('pasteBox').value.replace(/\r/g, '').split('\n').filter(function (l) { return l.trim() !== ''; });
-  if (!lines.length) { $('pasteMsg').textContent = 'Tempel dulu data dari Excel.'; return; }
-  var cells = lines.map(function (l) { return l.split('\t'); }), mins = null;
-  var hdr = cells[0].map(function (x) { return String(x).trim().replace(/['\u2019\u2032]|menit/gi, '').trim(); });
-  if (hdr.filter(function (x) { return x !== '' && /^\d+([.,]\d+)?$/.test(x); }).length >= 2 && cells[0].filter(function (x) { return numOf(x) !== null && !isNaN(numOf(x)); }).length === hdr.filter(Boolean).length) {
-    mins = hdr.map(function (x) { var n = numOf(x); return x === '' || isNaN(n) ? null : n; }); cells.shift();
-  }
-  var rows = cells.map(function (r) { return r; });
-  var lead = rows.length && rows.every(function (r) { return /^\s*(vessel\s*)?\d+\s*$/i.test(r[0] || '') && r.length > 1; }) && (!mins || mins.length === rows[0].length);
-  if (lead) rows = rows.map(function (r) { return r.slice(1); });
-  if (mins && lead && mins.length === cells[0].length) mins = mins.slice(1);
-  if (rows.length > NV) { $('pasteMsg').textContent = 'Maksimum ' + NV + ' vessel; ' + rows.length + ' baris ditemukan.'; return; }
-  var ncol = Math.max.apply(null, rows.map(function (r) { return r.length; }));
-  var cols;   // daftar menit untuk tiap kolom tempel
-  if (mins && mins.length) { cols = mins; if (mins[0] === 0 && rows.every(function (r) { return numOf(r[0]) === 0 || numOf(r[0]) === null; })) { /* kolom 0 diabaikan di bawah */ } }
-  else { cols = []; for (var i = 0; i < ncol; i++) cols.push(TP[i + 1] === undefined ? null : TP[i + 1]); if (ncol === TP.length) cols = TP.slice(); }
-  var needed = cols.filter(function (t) { return t !== null && t > 0 && TP.indexOf(t) < 0; });
-  var addTP = TP.slice(); needed.forEach(function (t) { if (addTP.indexOf(t) < 0) addTP.push(t); }); addTP.sort(function (a, b) { return a - b; });
-  if (addTP.length > MAXTP) { $('pasteMsg').textContent = 'Titik waktu melebihi ' + MAXTP + '.'; return; }
-  var g = readGrid(), oldTP = TP.slice();
-  TP = addTP;
-  var keep = []; for (var v = 0; v < NV; v++) { var row = [0]; TP.forEach(function (t, c) { if (c === 0) return; var oi = oldTP.indexOf(t); row.push(oi > 0 && g[v] ? g[v][oi - 1] : ''); }); keep.push(row); }
-  var filled = 0;
-  rows.forEach(function (r, v) { cols.forEach(function (t, j) { if (t === null || t <= 0 || r[j] === undefined) return; var c = TP.indexOf(t); if (c > 0 && String(r[j]).trim() !== '') { keep[v][c] = String(r[j]).trim(); filled++; } }); });
+$('pasteGo').addEventListener('click', function () {   // F26 (A): penguraian di compiler/paste.js (murni, diuji tests/33); klien hanya menaruh hasilnya ke tabel
+  var msg = $('pasteMsg'), res = window.UDTPaste.parse($('pasteBox').value, TP, NV, MAXTP);
+  if (!res.ok) { msg.style.color = 'var(--pharos-red)'; msg.textContent = res.error; return; }   // tabel TIDAK diubah bila tempelan ditolak
+  msg.style.color = 'var(--pharos-muted)';
+  if (res.info.explicit_minutes) TP = res.minutes.slice();   // kolom mengikuti baris menit pada tempelan
+  var keep = []; for (var v = 0; v < NV; v++) { var row = [0]; for (var c = 1; c < TP.length; c++) row.push(''); keep.push(row); }
+  res.rows.forEach(function (r) { TP.forEach(function (t, c) { if (c > 0 && r.cells[t] !== undefined) keep[r.no - 1][c] = r.cells[t]; }); });
   buildGrid(keep); schedulePreview();
-  $('pasteMsg').textContent = filled + ' sel terisi dari tempelan. Periksa tabel di bawah, lalu Simpan ke database.';
+  var nums = res.minutes.slice(1).map(function (t) { return t + "'"; }).join(', ');
+  msg.textContent = res.info.vessels + ' vessel \u00d7 ' + res.info.points + ' titik waktu terbaca (' + nums + '), ' + res.info.filled + ' sel terisi. Isi tabel diganti persis sesuai tempelan' + (res.warnings.length ? '. Perhatian: ' + res.warnings.join(' ') : '. Periksa tabel di bawah, lalu Simpan ke database.');
 });
 // impor sheet lama
 var impBuf = null;

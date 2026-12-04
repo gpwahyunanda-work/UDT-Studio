@@ -140,7 +140,7 @@
     <div style="flex:999 1 720px;min-width:0;display:flex;flex-direction:column;gap:20px">
       <section id="tabPaste" aria-label="Tempel dari Excel" style="background:var(--pharos-white);border:1px solid var(--pharos-line);border-radius:var(--pharos-radius);padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px;display:none">
         <h2 style="margin:0;font-family:var(--pharos-font);font-size:18px;font-weight:600">Tempel dari Excel</h2>
-        <div style="font-size:12.5px;color:var(--pharos-muted)">Salin blok sel dari Excel (baris = vessel, kolom = titik waktu; baris judul menit boleh ikut), lalu tempel di sini. Angka dengan koma desimal dikenali.</div>
+        <div style="font-size:12.5px;color:var(--pharos-muted)">Salin blok sel dari Excel (baris = vessel, kolom = titik waktu), lalu tempel di sini. Sertakan baris menit di atas data (contoh: baris “Vessel / Minutes” lalu baris 5, 10, 15, …); nomor vessel di kolom pertama dan kolom 0 menit boleh ikut atau tidak. Koma atau titik desimal dikenali. Tabel diganti persis sesuai tempelan; bila jumlah kolom tidak sama dengan baris menit, tabel tidak diubah dan alasannya ditulis di sini.</div>
         <textarea id="pasteBox" rows="8" aria-label="Data tempel dari Excel" style="width:100%;padding:10px 12px;border:1px solid var(--pharos-control);border-radius:var(--pharos-radius);font-size:13px;font-family:ui-monospace,Consolas,monospace"></textarea>
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><button type="button" id="pasteGo" style="min-height:44px;padding:0 18px;border:1px solid var(--pharos-blue);background:var(--pharos-blue);color:var(--pharos-white);border-radius:var(--pharos-radius);font-weight:600;font-size:14px;cursor:pointer">Isi tabel</button><span id="pasteMsg" role="status" style="font-size:12.5px;color:var(--pharos-muted)"></span></div>
       </section>
@@ -213,6 +213,7 @@
 <div id="dlgRoot"></div>
 </div></div>
 <script src="/shell/shell.js"></script>
+<script src="/compiler/paste.js"></script>
 <script src="/compiler/app.js"></script>
 </body>
 </html>
