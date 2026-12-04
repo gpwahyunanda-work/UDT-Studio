@@ -124,3 +124,27 @@ test('UI-F jenis data pembanding: merek wajib, kolom Pembanding mati, simpan tan
   await tab.goto(`${base}/compiler?p=${pid}#dashboard`, "!!document.getElementById('compBtns') && document.getElementById('compBtns').children.length > 0"); await tab.sleep(1500); await shot('dashboard_pembanding_aktif.png');
   assert.match(await tab.ev("document.getElementById('compBtns').textContent"), /Merek Acuan/);
 });
+
+test('UI-D impor: laporan UDT (Report) ditolak dengan pesan analis; Calculation terbaca dan masuk ke produk terpilih', { timeout: 180000 }, async (t) => {
+  if (!tab) return t.skip(skipMsg);
+  const { default: JSZip } = await import('jszip'); const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { handle } = await import('../server/app.js');
+  const sp = (await A.post('/api/products', { product_name: 'Uisumber', strength: '2 mg', dosage_form: 'Tablet' })).json.compile_id;
+  const mk = (n, kind, batch, b0, extra = {}) => A.post(`/api/products/${sp}/runs`, { push_id: `00000000-0000-4000-a000-00000000010${n}`, medium: '6,8', batch, variant: '', test_date: '2026-12-02', timepoints: T, kind, brand: kind === 'pembanding' ? 'Merek Acuan' : undefined, vessels: [1, 2, 3].map((v) => ({ no: v, values: T.map((_, i) => b0 + i * 8 + v) })), ...extra }).then((r) => assert.equal(r.status, 201, JSON.stringify(r.json)));
+  await mk(1, 'pembanding', 'REF-UI', 40); await mk(2, 'uji', 'UJI-UI', 41, { comparator: 'REF-UI' });
+  const res = await handle(new Request(`https://udt.test/api/products/${sp}/export?format=calcreport`, { headers: { cookie: A.cookie, 'x-forwarded-for': A.ip } })); assert.equal(res.status, 200);
+  const z = await JSZip.loadAsync(Buffer.from(await res.arrayBuffer())); const dir = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'f26ui-'));
+  const out = {}; for (const n of Object.keys(z.files)) if (n.endsWith('.xlsx')) { const f = join(dir, n.replace(/^.*\//, '')); writeFileSync(f, await z.files[n].async('nodebuffer')); out[/ - Report\.xlsx$/.test(n) ? 'report' : 'calc'] = f; }
+  assert.ok(out.report && out.calc);
+  const tgt = await A.post('/api/products', { product_name: 'Uitujuan', strength: '1 mg', dosage_form: 'Tablet' }); const tid = tgt.json.compile_id;
+  await tab.goto(`${base}/compiler?p=${tid}#form`, "!!window.__udt && !!document.getElementById('impFile')"); await tab.sleep(1500);
+  await tab.ev("document.querySelector('[data-tab=import]').click(); true");
+  const setFile = async (f) => { const doc = await tab.send('DOM.getDocument', {}); const n = await tab.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#impFile' }); await tab.send('DOM.setFileInputFiles', { nodeId: n.nodeId, files: [f.split(String.fromCharCode(92)).join('/')] }); };
+  await setFile(out.report); await tab.ev("document.getElementById('impDry').click(); true"); await tab.sleep(2500);
+  let txt = await tab.ev("document.getElementById('impOut').innerText");
+  assert.match(txt, /tampak seperti laporan UDT \(tab Report\)/); assert.match(txt, /Berkas yang diterima/); assert.doesNotMatch(txt, /compile: wajib untuk impor/); await shot('impor_report_ditolak.png');
+  await setFile(out.calc); await tab.ev("document.getElementById('impDry').click(); true"); await tab.sleep(2500);
+  txt = await tab.ev("document.getElementById('impOut').innerText"); assert.match(txt, /laporan UDT Studio \(Calculation\)/); assert.match(txt, /Uitujuan 1 mg Tablet/); assert.match(txt, /pembanding batch REF-UI/); await shot('impor_calculation_periksa.png');
+  await tab.ev("(() => { const e = document.getElementById('f-ana'); e.value = 'Analis Impor UI'; e.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('impGo').click(); return true; })()"); await tab.sleep(3000);
+  assert.match(await tab.ev("document.getElementById('impOut').innerText"), /Impor selesai/);
+  const n = (await db.owner.query('SELECT count(*)::int AS n FROM run WHERE compile_id=$1', [tid])).rows[0].n; assert.ok(n >= 2, 'run masuk ke produk tujuan: ' + n);
+});

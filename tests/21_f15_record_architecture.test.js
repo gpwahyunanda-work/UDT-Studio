@@ -335,8 +335,9 @@ test('H3 Architecture: tanpa rahasia (kata sandi, URL basis data, token, kunci),
 
 // ---------------------------------------------------------------- I. migrasi 0007
 test('I1 migrasi 0007: dari 0006 berisi data -> maju (data utuh, hak kolom bertambah) -> mundur (hak dicabut, data utuh) -> maju lagi; tidak pernah memberi DELETE', async () => {
-  const mig = listMigrations(); assert.equal(mig.at(-1).version, 7); assert.equal(mig.at(-1).name, '0007_f15_record.sql');
+  const mig = listMigrations(); assert.equal(mig.find((x) => x.version === 7).name, '0007_f15_record.sql');   // F26: migrasi terakhir sekarang 0008; uji ini membatasi ke <= 0007
   const dir6 = mkdtempSync(join(tmpdir(), 'udt-mig6-')); for (const m of mig.filter((x) => x.version <= 6)) writeFileSync(join(dir6, m.name), m.sql);
+  const dir7 = mkdtempSync(join(tmpdir(), 'udt-mig7-')); for (const m of mig.filter((x) => x.version <= 7)) writeFileSync(join(dir7, m.name), m.sql);
   const admin = new pg.Client({ connectionString: ADMIN }); await admin.connect();
   const name = 'udt_mig7_' + Math.random().toString(16).slice(2, 8); await admin.query(`CREATE DATABASE ${name}`);
   const u = new URL(ADMIN); u.pathname = '/' + name; const url = u.toString(); const o = new pg.Client({ connectionString: url });
@@ -346,11 +347,11 @@ test('I1 migrasi 0007: dari 0006 berisi data -> maju (data utuh, hak kolom berta
     const snap = async () => JSON.stringify((await o.query('SELECT * FROM compile ORDER BY 1')).rows);
     const can = async () => (await o.query("SELECT has_column_privilege('udt_app','compile','api','UPDATE') a, has_column_privilege('udt_app','run','manufacturer_site','UPDATE') b, has_column_privilege('udt_app','medium','full_name','UPDATE') c, has_column_privilege('udt_app','batch','brand_name','UPDATE') d, has_column_privilege('udt_app','compile_alias','alias','UPDATE') e")).rows[0];
     const s0 = await snap(); assert.deepEqual(await can(), { a: false, b: false, c: false, d: false, e: false });
-    assert.deepEqual((await migrate(url)).applied, ['0007_f15_record.sql']); assert.equal(await snap(), s0); assert.deepEqual(await can(), { a: true, b: true, c: true, d: true, e: true });
+    assert.deepEqual((await migrate(url, dir7)).applied, ['0007_f15_record.sql']); assert.equal(await snap(), s0); assert.deepEqual(await can(), { a: true, b: true, c: true, d: true, e: true });
     for (const t of ['compile', 'medium', 'batch', 'run', 'compile_alias', 'run_value', 'comparison']) assert.equal((await o.query("SELECT has_table_privilege('udt_app',$1,'DELETE') p", [t])).rows[0].p, false);
     await o.query(readFileSync(join(REPO, 'db', 'down', '0007_down.sql'), 'utf8'));
     assert.deepEqual(await can(), { a: false, b: false, c: false, d: false, e: false }); assert.equal(await snap(), s0); assert.equal(Number((await o.query('SELECT max(version) v FROM schema_migration')).rows[0].v), 6);
-    assert.deepEqual((await migrate(url)).applied, ['0007_f15_record.sql']);
+    assert.deepEqual((await migrate(url, dir7)).applied, ['0007_f15_record.sql']);
   } finally { await o.end().catch(() => {}); await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); await admin.end(); }
 });
 

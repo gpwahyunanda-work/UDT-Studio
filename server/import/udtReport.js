@@ -17,7 +17,7 @@ const isCalcTab = (t) => /(reference|test)\s+product/i.test(at(t, 'E9')) && /^\d
 const isReportTab = (t) => /^report\b/i.test(t.name) || [8, 9, 10, 11, 12, 13, 14, 15, 16].some((r) => /method\s*reference/i.test(['B', 'C', 'D'].map((c) => at(t, c + r)).join(' ')));
 const isSummaryTab = (t) => { for (let r = 10; r <= 60; r++) if (/^f2$/i.test(at(t, 'M' + r))) return true; return false; };
 
-export const UPLOAD_HELP = 'Berkas yang diterima: (1) sheet lama bernama "Development of <produk> <kekuatan> <bentuk>.xlsx" (tab Release, pH 1,2, pH 4,5, pH 6,8, Air), atau (2) berkas hasil UDT Studio yang memuat tab Calculation, contoh nama "UDT Vastrol F0048J26A pH 6,8 - Calculation.xlsx" (diimpor ke produk yang dipilih).';
+export const UPLOAD_HELP = 'Berkas yang diterima: (1) sheet lama bernama "Development of <produk> <kekuatan> <bentuk>.xlsx" (tab Release, pH 1,2, pH 4,5, pH 6,8, Air), atau (2) berkas hasil UDT Studio yang memuat tab Calculation, contoh nama "UDT <produk> <batch> pH 6,8 - Calculation.xlsx" (diimpor ke produk yang dipilih).';
 
 export function classifyUpload(tabs, fileName) {
   const calc = tabs.filter(isCalcTab);
