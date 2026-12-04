@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { Pkg, colName, safeName } from './lib/xlsxTemplate.js';
+import { Pkg, colName, safeName, splitRef } from './lib/xlsxTemplate.js';
 import { recalcPkg } from './lib/xlsxEval.js';
 import { productLabel } from './dashboard.js';
 import { safeText } from './export.js';
@@ -35,7 +35,7 @@ function groupsOf(data) {   // satu kelompok per kode medium (beberapa nama leng
   const g = new Map();
   for (const m of data.mediums) (g.get(m.code) || g.set(m.code, { code: m.code, label: m.label, mediums: [], ids: new Set() }).get(m.code)).mediums.push(m);
   for (const x of g.values()) x.mediums.forEach((m) => x.ids.add(m.medium_id));
-  return [...g.values()];
+  return [...g.values()].filter((x) => data.runs.some((r) => x.ids.has(r.medium_id)));   // F29: medium tanpa data (mis. Air) tidak membuat berkas/tab dan tidak muncul di catatan
 }
 const mediumOf = (data, run) => data.mediums.find((m) => m.medium_id === run.medium_id);
 const loadPkg = async (name) => Pkg.load(await readFile(TPL(name)));
@@ -96,6 +96,16 @@ export async function buildCalculationBook(data, g, notes) {
   return { name, buffer: await pkg.toBuffer(tabs.map((t) => t[0])), tabs: tabs.length };
 }
 
+// F29: teks panjang (mis. acuan metode) dibungkus dalam sel gabungan sampai kolom `lastCol` dan baris dipertinggi, agar tidak melewati bingkai halaman.
+async function fitLong(pkg, sh, ref, lastCol) {
+  const v = sh.value(ref); if (typeof v !== 'string' || !v) return;
+  const { col, row } = splitRef(ref); let cap = 0; for (let c = col; c <= lastCol; c++) cap += sh.colWidth(c);
+  cap = Math.max(10, Math.floor(cap * 1.05)); if (v.length <= cap) return;
+  if (!sh.merge(`${ref}:${colName(lastCol)}${row}`)) return;
+  const cell = sh.cell(ref); cell.attrs.s = String(await pkg.wrapStyle(cell.attrs.s));
+  const rw = sh.rows.get(row), base = Number(rw.attrs.ht) || 15.75; rw.attrs.ht = String(base * Math.ceil(v.length / cap)); rw.attrs.customHeight = '1';
+}
+
 // ---------------------------------------------------------------- Report
 function fillReport(sh, ref, test, cm, med, data) {
   const T = ref.minutes.length, colG = (k) => colName(7 + k), Vr = maxV(ref), Vt = maxV(test), n = cm.n_points || 0;
@@ -147,7 +157,12 @@ export async function buildReportBook(data, g, notes) {
     const n = dedupe(used, base); tabs.push([n, p]); await pkg.clone('__tpl', n);
   }
   await pkg.remove('__tpl');
-  for (const [n, p] of tabs) fillReport(await pkg.sheet(n), p.ref, p.test, p.cm, mediumOf(data, p.test), data);
+  for (const [n, p] of tabs) {
+    const sh = await pkg.sheet(n); fillReport(sh, p.ref, p.test, p.cm, mediumOf(data, p.test), data);
+    for (let r = 8; r <= 15; r++) await fitLong(pkg, sh, `E${r}`, 15);   // F29: kolom E sampai O
+    sh.hideRows(63 + maxV(p.ref), 74); sh.hideRows(84 + maxV(p.test), 95);   // F29: baris vessel kosong (di luar jumlah vessel data) disembunyikan; rumus hanya menunjuk baris berisi
+    await pkg.trimCharts(n, 7 + p.ref.minutes.length - 1);   // F29: grafik berhenti di titik waktu terakhir (kolom kosong tidak digambar sebagai 0)
+  }
   await recalcPkg(pkg);
   const tests = [...new Set(pairs.map((p) => p.test.batch_no))];
   const name = fileSafe(`UDT ${data.compile.product_name} ${tests.length > 3 ? tests.length + ' batch uji' : tests.join('_')} ${g.label} - Report`) + '.xlsx';
@@ -227,6 +242,14 @@ export async function buildSummaryBook(data, notes) {
         not_similar: `Profil disolusi ${who} not similar terhadap produk pembanding ${rf} dengan nilai f2 = ${f2txt(cm.f2)} (< 50).`,
       }[cm.conclusion_code] || ''));
     });
+    const xe = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const names = blocks.map((b) => runLabel(b.run));   // F29: nama deret grafik di template = contoh Vastrol (Ezero/Crestor); ganti dengan produk dan batch sebenarnya
+    await pkg.patchCharts(pkg.rec(p.tab).path, (x) => x.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, (ser) => {
+      const row = Number(/<c:val>[\s\S]*?\$D\$(\d+):/.exec(ser)?.[1]), k = Math.round((row - 14) / 23), nm = names[k]; if (!nm) return ser;
+      return ser.replace(/<c:tx>[\s\S]*?<\/c:tx>/, `<c:tx><c:v>${xe(nm)}</c:v></c:tx>`);
+    }));
+    sh.setPage({ paperSize: '9', orientation: 'landscape', fitToHeight: '0' });   // F29: 21 kolom lebar; lanskap dan lebar-satu-halaman agar terbaca (dulu portrait + satu halaman penuh = sangat kecil)
+    await pkg.trimCharts(p.tab, 5 + T - 1);   // F29: grafik berhenti di titik waktu terakhir
     for (let k = blocks.length; k < BLOCKS; k++) sh.clearRange(1, 14 + 23 * k, 21, 14 + 23 * k + 22);
     const first = 14 + 23 * blocks.length, last = Math.max(first, ...sh.rows.keys());
     sh.hideRows(first, last);

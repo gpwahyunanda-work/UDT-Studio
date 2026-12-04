@@ -98,15 +98,15 @@ test('B Matriks: produk 5 medium (Empagliflozin 25 dan 10 mg), semua baris, 1366
     for (const th of ['light', 'dark']) for (const p of prods) {
       await tab.goto(`${base}/compiler?p=${p.id}#dashboard`, "document.querySelectorAll('#matrix .rw').length > 2"); await theme(th); await tab.sleep(700);
       const d = await tab.ev(CHECK), id = `${p.name} ${w} ${th}`;
-      assert.equal(d.mc, 5, '5 medium ' + id); assert.equal(d.cols, d.mc + 5, 'kolom = centang + batch + medium + peringatan + aksi + status approval (F27) ' + id);
+      assert.equal(d.mc, 4, '4 medium berdata (tiga pH + Release; Air tak berdata disembunyikan, F29) ' + id); assert.equal(d.cols, d.mc + 5, 'kolom = centang + batch + medium + peringatan + aksi + status approval (F27) ' + id);
       assert.deepEqual(d.overlaps, [], 'tidak ada tumpang tindih sel ' + id); assert.deepEqual(d.outside, [], 'tidak ada isi keluar kotak ' + id);
       assert.ok(d.n >= 3, 'baris ' + id); assert.equal(d.hscroll, false, id);
-      assert.equal(d.wide, true, '> 4 medium: matriks lebar penuh ' + id); assert.ok(Math.abs(d.lcw - d.rcw) <= 2, `lebar kartu matriks = lebar kartu grafik ${id}`); assert.ok(d.rcTop >= d.lcBottom - 1, 'grafik di bawah matriks ' + id);
+      assert.equal(d.wide, true, 'F29: tata letak sama (matriks lebar penuh) ' + id); assert.ok(Math.abs(d.lcw - d.rcw) <= 2, `lebar kartu matriks = lebar kartu grafik ${id}`); assert.ok(d.rcTop >= d.lcBottom - 1, 'grafik di bawah matriks ' + id);
       assert.ok(d.batchW >= 220, 'kolom Batch >= 220 px ' + id + ': ' + d.batchW);
       const nonChip = Math.min(...d.heights); assert.ok(Math.max(...d.heights) - nonChip <= 22, `baris ber-chip tidak lebih tinggi dari baris lain > 1 baris teks ${id}: ${d.heights}`);
       assert.deepEqual(d.actRights.length, 1, 'tombol Kelola lurus (tepi kanan sama) ' + id + JSON.stringify(d.actRights));
       assert.ok(Math.abs(d.actRights[0] - d.hdAct) <= 12, 'tombol Kelola sejajar dengan header Aksi ' + id);
-      assert.equal(d.heads[d.heads.length - 2], 'Aksi'); assert.equal(d.heads[d.heads.length - 1], 'Status Approval'); assert.ok(d.heads.some((x) => x.startsWith('Release')) && d.heads.some((x) => x.startsWith('Air')));
+      assert.equal(d.heads[d.heads.length - 2], 'Aksi'); assert.equal(d.heads[d.heads.length - 1], 'Status Approval'); assert.ok(d.heads.some((x) => x.startsWith('Release'))); assert.ok(!d.heads.some((x) => x.startsWith('Air')), 'F29: kolom Air tanpa data tidak tampil');
       for (const hb of d.heldBox) assert.ok(hb[3] === null || (Math.abs(hb[0] - hb[1]) <= 1), 'sel ditahan setinggi sel nilai ' + id + JSON.stringify(hb));
       for (const k of ['Ditahan saat impor', 'Run tidak valid', 'Ada temuan di Perlu dicek', 'penanda batch', 'Baru dikirim', 'Similar', 'Not Similar', 'Sangat cepat', 'Angka resmi = Langkah 4']) assert.ok(d.legend.includes(k), `legenda memuat "${k}" ${id}`);
       table.push({ produk: p.name, w, tema: th, baris: d.n, kolom: d.cols, batchW: d.batchW, tinggi: [Math.min(...d.heights), Math.max(...d.heights)], ditahan: d.held, chip: d.withChip, lebar_penuh: d.wide, tumpang_tindih: d.overlaps.length });

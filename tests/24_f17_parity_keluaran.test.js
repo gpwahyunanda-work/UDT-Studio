@@ -76,5 +76,5 @@ test('P3 chip, cetak, PNG: sumber kode memakai SATU nilai sel (c.f2 / c.held); c
   assert.match(a, /if \(c\.held\) \{ chips \+= /); assert.match(a, /\u00b7 ditahan<\/span>/); assert.match(a, /fmt\(c\.f2\) \+ '<\/span>'/);
   assert.match(a, /querySelectorAll\('\.chip'\)[\s\S]{0,80}textContent/, 'PNG membaca teks chip dari DOM yang sama');
   const d = rd('server/dashboard.js'); assert.match(d, /officialPair/); assert.doesNotMatch(d, /f2Between/); assert.match(rd('server/f2resmi.js'), /export function officialPair/);
-  assert.match(rd('server/app.js'), /withOfficialF2\(raw, await buildDashboard/);
+  assert.match(rd('server/app.js'), /withOfficialF2\(raw, dashX\)/);
 });

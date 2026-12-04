@@ -6,7 +6,7 @@ import { createUser } from '../../server/accounts.js';
 
 export const BASE = 'https://udt.test';
 // F12: tulis ke data butuh nama analis YANG DIKETIK. Klien uji mengetik namanya (this.analyst, diisi loginAs) kecuali opsi analyst: null (uji penolakan) atau analyst: 'Nama'.
-export const WRITE_ANA = /^\/api\/(products|products\/\d+\/runs|compiles|compiles\/\d+\/aliases|runs\/\d+|runs\/\d+\/(delete|restore)|imports|imports\/xlsx|ingest\/commit)(\?(?!.*dry=1).*)?$/;
+export const WRITE_ANA = /^\/api\/(products|products\/\d+\/(runs|delete|restore)|compiles|compiles\/\d+\/aliases|runs\/\d+|runs\/\d+\/(delete|restore)|imports|imports\/xlsx|ingest\/commit)(\?(?!.*dry=1).*)?$/;
 export class Client {
   constructor(ip = '10.0.0.1') { this.cookie = ''; this.ip = ip; this.analyst = null; }
   async call(method, path, body, { headers = {}, origin = BASE, raw, analyst } = {}) {

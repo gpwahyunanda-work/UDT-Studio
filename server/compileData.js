@@ -2,7 +2,7 @@
 // F8 D4: nama merek dibaca dari teks produk tercetak pada blok sumber (sheet): bagian sebelum tanda kurung pertama. Data Studio (tanpa blok) memakai batch.brand_name.
 export const brandOf = (t) => { const m = /^(.*?)\(/s.exec(String(t || '').trim()); return m ? m[1].replace(/\s+/g, ' ').trim() : null; };
 export async function loadCompileData(query, id, { withPoints = false } = {}) {
-  const c1 = (await query('SELECT compile_id, product_name, strength, dosage_form, api, api_uncertain, project_code, title FROM compile WHERE compile_id=$1', [id])).rows[0];
+  const c1 = (await query('SELECT compile_id, product_name, strength, dosage_form, api, api_uncertain, project_code, title FROM compile WHERE compile_id=$1 AND deleted_at IS NULL', [id])).rows[0];   // F29: produk terhapus (lunak) = tidak ada bagi dashboard/ekspor
   if (!c1) return null;
   const med = await query(`SELECT m.medium_id, m.code, mc.label, m.full_name, m.volume_text, m.apparatus, m.rpm_text, m.method, m.method_ref, mc.sort_no FROM medium m JOIN medium_code mc ON mc.code=m.code WHERE m.compile_id=$1 ORDER BY mc.sort_no, m.full_name`, [id]);
   const runs = await query(`SELECT r.run_id, r.medium_id, r.variant, to_char(r.test_date,'YYYY-MM-DD') AS test_date, r.manufacturer_site, r.note, r.is_valid, r.invalid_reason, r.source, to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS entered_at,

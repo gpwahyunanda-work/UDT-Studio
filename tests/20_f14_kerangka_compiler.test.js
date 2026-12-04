@@ -109,7 +109,7 @@ test('B2 satu sumber f2 resmi: nilai matriks (cells.f2) = nilai tersimpan yang d
   let n = 0;
   for (const ck of d.comp_order) for (const [key, byMed] of Object.entries(d.cells[ck])) for (const [code, c] of Object.entries(byMed)) { if (typeof c.f2 !== 'number') continue; n++; assert.ok(cached.includes(Math.round(c.f2 * 10) / 10), `${key} ${code}: matriks ${c.f2} ada di ekspor`); }
   assert.ok(n >= 9, 'banyak sel diperiksa: ' + n);
-  const app = rd('compiler/app.js'); const chipLine = app.split('\n').find((l) => l.includes("chips += '<span class=\"chip") && !l.includes('ditahan'));
+  const app = rd('compiler/app.js'); const chipLine = app.split('\n').find((l) => l.includes("chips += '<span class=\"chip") && !l.includes('ditahan') && !l.includes('k-none'));   // F29: baris chip tanpa f2 (k-none) dikecualikan
   assert.match(chipLine, /fmt\(c\.f2\)/); assert.doesNotMatch(chipLine, /f2s/, 'chip tidak lagi memakai hitung ulang tim');
   const cellsFor = app.split('\n').find((l) => l.includes("txt: fmt(c.f2), tip: detail(c)")); assert.ok(cellsFor, 'sel matriks = c.f2');
 });
@@ -197,13 +197,13 @@ test('C1 DOM nyata: tepat 4 kartu sama besar, tidak ada elemen keluar kartu, cat
     }
     // kartu keempat: Air bila ada, Release bila ada, tab bila keduanya, kosong sama ukuran bila tidak ada
     const q4 = await tab.ev(`(() => { const a = document.querySelectorAll('#panels > article')[3]; return { med: a.getAttribute('data-med'), tabs: [...a.querySelectorAll('[data-med4]')].map((b) => b.getAttribute('data-med4')) }; })()`);
-    assert.ok(['Air', 'Release'].includes(q4.med), 'kartu keempat = Air atau Release: ' + q4.med);
+    assert.ok(['Air', 'Release', '_lain'].includes(q4.med), 'kartu keempat = Air, Release, atau kartu kosong "Medium lain" (F29): ' + q4.med);
   } finally { try { await tab.close(); } catch { /* */ } srv.kill(); }
 });
 
 test('C2 aturan kartu keempat (fungsi tampilan): Air > Release > kosong; tab bila keduanya; tidak pernah kartu kelima (kode)', () => {
   const app = rd('compiler/app.js');
-  assert.match(app, /FIRST3 = \['1,2', '4,5', '6,8'\]/); assert.match(app, /cand\.length > 1 \? '<div class="tabs"/); assert.match(app, /\(rest\[0\] \|\| null\)/);
+  assert.match(app, /FIRST3 = \['1,2', '4,5', '6,8'\]/); assert.match(app, /cand\.length > 1 \? '<div class="tabs"/); assert.match(app, /\(rest\[0\] \|\| \{ id: '_lain'/, 'F29: tanpa medium tambahan = kartu "Medium lain" kosong, bukan Air');
   assert.match(app, /\(m4 \? panelHtml\(m4, tabs4\) : ''\)/, 'panel = 3 + satu kartu keempat');
   assert.match(rd('compiler/compiler-f14.css'), /#panels\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);grid-auto-rows:1fr/);
   assert.match(rd('compiler/compiler-f14.css'), /repeat\(var\(--mc\),minmax\(64px,76px\)\)/, 'kolom matriks mengikuti jumlah medium');

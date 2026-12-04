@@ -209,7 +209,8 @@ export async function classifyRuns(db, compileId, pkg) {
 }
 
 export async function findCompile(db, c) {
-  const q = await db.query('SELECT compile_id FROM compile WHERE product_name=$1 AND strength=$2 AND dosage_form=$3', [c.product_name, c.strength, c.dosage_form]);
+  const q = await db.query('SELECT compile_id, deleted_at FROM compile WHERE product_name=$1 AND strength=$2 AND dosage_form=$3', [c.product_name, c.strength, c.dosage_form]);
+  if (q.rows[0]?.deleted_at) throw new HttpError(409, 'Produk ini ada di Produk terhapus. Pulihkan dulu sebelum mengimpor data ke dalamnya.');   // F29
   return q.rows[0]?.compile_id ? Number(q.rows[0].compile_id) : null;
 }
 
@@ -230,7 +231,7 @@ export async function commitPackage(db, { pkg, kind, analystId, userId, pushId, 
   let compileId;
   if (kind === 'studio') {
     compileId = pkg.compile_id;
-    if (!(await db.query('SELECT 1 FROM compile WHERE compile_id=$1', [compileId])).rowCount) throw new HttpError(404, 'Compile tidak ditemukan');
+    if (!(await db.query('SELECT 1 FROM compile WHERE compile_id=$1 AND deleted_at IS NULL', [compileId])).rowCount) throw new HttpError(404, 'Compile tidak ditemukan (atau sudah dihapus)');
   } else {
     compileId = await findCompile(db, pkg.compile);
     if (!compileId) {

@@ -8,10 +8,11 @@ import { requiredRole, allowed } from './authz.js';
 import { servePage, isPagePath } from './pages.js';
 import { loadCompileData } from './compileData.js';
 import { buildDashboard } from './dashboard.js';
-import { listProducts, productInfo, previewRun, saveRun } from './products.js';
+import { listProducts, productInfo, previewRun, saveRun, deletedProducts, deleteProduct, restoreProduct } from './products.js';
 import { patchRun, removeRun, restoreRun, runAudit, removedRuns } from './runs.js';
 import { buildXlsx, buildDelimited } from './export.js';
 import { buildCalcReportZip, buildSummaryXlsx } from './exportTemplates.js';
+import { selectBatches } from './exportBatches.js';
 import { routeRecord } from './record.js';
 import { listApprovals, approvalHistory, applyApproval } from './approvals.js';
 import { readXlsxTabs } from './import/xlsxReader.js';
@@ -171,6 +172,11 @@ export async function handle(req) {
     // ---- F6: kontrak Compiler (docs/KONTRAK_API_COMPILER.md). /api/compiles/* tetap ada (Studio dan alat lama). ----
     let pm;
     if (path === '/api/products' && method === 'GET') return json(200, await listProducts(query));
+    if (path === '/api/products/deleted' && method === 'GET') return json(200, await deletedProducts(query));   // F29: menu Produk terhapus
+    if ((pm = /^\/api\/products\/(\d+)\/(delete|restore)$/.exec(path)) && method === 'POST') {   // F29: hapus lunak / pulihkan satu produk (formdev ke atas)
+      const fn = pm[2] === 'delete' ? deleteProduct : restoreProduct, body = await readJson(req), analystName = validateAnalystName(body.analyst_name);
+      return json(200, await tx((db) => fn(db, { id: Number(pm[1]), body: noName(body), analystName, userId: me.user_id, requestId, ipHash: ipH })));
+    }
     if (path === '/api/products' || path === '/api/products/match') path = path.replace('/api/products', '/api/compiles');   // buat produk baru dan kunci produk: logika yang sama
     else if ((pm = /^\/api\/products\/(\d+)$/.exec(path)) && method === 'GET') {
       const info = await productInfo(query, Number(pm[1])); if (!info) throw new HttpError(404, 'Produk tidak ditemukan');
@@ -189,7 +195,7 @@ export async function handle(req) {
       const r = await query(`SELECT c.compile_id, c.product_name, c.strength, c.dosage_form, c.api, c.api_uncertain, c.project_code, c.title, c.created_at,
           (SELECT count(*) FROM medium m WHERE m.compile_id=c.compile_id) AS medium_count,
           (SELECT count(*) FROM run_visible v WHERE v.compile_id=c.compile_id) AS run_count
-        FROM compile c ORDER BY c.product_name, c.strength`);
+        FROM compile c WHERE c.deleted_at IS NULL ORDER BY c.product_name, c.strength`);
       return json(200, { compiles: r.rows.map(x => ({ ...x, compile_id: Number(x.compile_id), medium_count: Number(x.medium_count), run_count: Number(x.run_count) })) });
     }
     if (path === '/api/compiles' && method === 'POST') {
@@ -203,7 +209,13 @@ export async function handle(req) {
           return Number(r.rows[0].compile_id);
         });
         return json(201, { compile_id: id, title: cm.title });
-      } catch (e) { if (e.code === '23505') throw new HttpError(409, 'Compile untuk produk, kekuatan, dan bentuk ini sudah ada'); throw e; }
+      } catch (e) {
+        if (e.code === '23505') {
+          const del = (await query('SELECT 1 FROM compile WHERE deleted_at IS NOT NULL AND product_name=$1 AND strength=$2 AND dosage_form=$3', [cm.product_name, cm.strength, cm.dosage_form])).rowCount;   // F29
+          throw new HttpError(409, del ? 'Produk ini ada di Produk terhapus. Pulihkan dari sana (tidak dibuat ulang agar datanya tidak terpisah).' : 'Compile untuk produk, kekuatan, dan bentuk ini sudah ada');
+        }
+        throw e;
+      }
     }
     let m;
     if (path === '/api/compiles/match' && method === 'GET') {   // kunci produk: kode project/SKU dulu, lalu nama ternormalisasi, lalu alias; hanya kandidat, tidak ada gabung otomatis
@@ -212,9 +224,9 @@ export async function handle(req) {
       const cand = new Map();
       const COLS = 'c.compile_id, c.product_name, c.strength, c.dosage_form, c.project_code, c.title';
       const add = async (sql, p, by) => { for (const r of (await query(sql, p)).rows) if (!cand.has(Number(r.compile_id))) cand.set(Number(r.compile_id), { ...r, compile_id: Number(r.compile_id), matched_by: by }); };
-      if (code) await add(`SELECT ${COLS} FROM compile c WHERE lower(c.project_code)=lower($1)`, [code], 'kode');
-      if (nk) await add(`SELECT ${COLS} FROM compile c WHERE c.name_key=$1`, [nk], 'nama');
-      if (ak) await add(`SELECT ${COLS} FROM compile c JOIN compile_alias a ON a.compile_id=c.compile_id WHERE a.alias_key=$1`, [ak], 'alias');
+      if (code) await add(`SELECT ${COLS} FROM compile c WHERE c.deleted_at IS NULL AND lower(c.project_code)=lower($1)`, [code], 'kode');
+      if (nk) await add(`SELECT ${COLS} FROM compile c WHERE c.deleted_at IS NULL AND c.name_key=$1`, [nk], 'nama');
+      if (ak) await add(`SELECT ${COLS} FROM compile c JOIN compile_alias a ON a.compile_id=c.compile_id WHERE c.deleted_at IS NULL AND a.alias_key=$1`, [ak], 'alias');
       return json(200, { candidates: [...cand.values()] });
     }
     if ((m = /^\/api\/compiles\/(\d+)\/aliases$/.exec(path)) && method === 'POST') {
@@ -254,8 +266,11 @@ export async function handle(req) {
     if ((m = /^\/api\/compiles\/(\d+)\/export$/.exec(path)) && method === 'GET') {   // ekspor satu arah; tidak ada baca-balik
       const raw = await loadCompileData(query, Number(m[1]), { withPoints: true });
       if (!raw) throw new HttpError(404, 'Compile tidak ditemukan');
-      const data = withOfficialF2(raw, await buildDashboard(query, Number(m[1])));   // F17: ekspor = himpunan sel matriks, f2/Total/n Langkah 4, penanda dihitung/ditahan
+      const dashX = await buildDashboard(query, Number(m[1]));
+      const data = withOfficialF2(raw, dashX);   // F17: ekspor = himpunan sel matriks, f2/Total/n Langkah 4, penanda dihitung/ditahan
       const fmt = url.searchParams.get('format') || 'xlsx';
+      const sel = selectBatches(data, dashX, url.searchParams.getAll('batches'));   // F29: hanya batch terpilih (parameter batches kosong/absen = semua batch); 400 bila batch tidak ada
+      if (sel) { data.runs = sel.runs; data.comparisons = sel.comparisons; }
       const base = data.compile.title.replace(/[^\w .,()-]+/g, '_');
       const dl = (ctype, ext, body, nm = base) => new Response(body, { status: 200, headers: { ...SEC, 'content-type': ctype, 'content-disposition': `attachment; filename="${nm.replace(/[^\w .,()-]+/g, '_')}.${ext}"` } });
       if (fmt === 'calcreport' || fmt === 'summary') {   // F24: Master Template resmi (Calculation + Report / Summary); nilai = matriks Compiler

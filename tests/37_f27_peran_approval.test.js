@@ -159,7 +159,7 @@ test('Migrasi 0010 dan 0009: mundur (data run utuh, peran kembali penulis) lalu 
   });
   const runs0 = (await db.owner.query('SELECT count(*)::int n FROM run')).rows[0].n;
   const sql = (f) => readFileSync(join(REPO, 'db', 'down', f), 'utf8');
-  await db.owner.query(sql('0010_down.sql')); await db.owner.query(sql('0009_down.sql'));
+  await db.owner.query(sql('0011_down.sql')); await db.owner.query(sql('0010_down.sql')); await db.owner.query(sql('0009_down.sql'));   // F29: 0011 dibatalkan dulu
   assert.equal((await db.owner.query("SELECT to_regclass('public.batch_approval') AS t")).rows[0].t, null);
   assert.deepEqual((await db.owner.query("SELECT display_name, role FROM app_user WHERE NOT is_system AND display_name IN ('Formdev','Andev','Admin') ORDER BY 1")).rows.map((x) => `${x.display_name}:${x.role}`), ['Admin:admin', 'Andev:penulis', 'Formdev:penulis']);
   assert.equal((await db.owner.query('SELECT max(version)::int v FROM schema_migration')).rows[0].v, 8);
@@ -169,7 +169,7 @@ test('Migrasi 0010 dan 0009: mundur (data run utuh, peran kembali penulis) lalu 
   await db.owner.query("INSERT INTO app_user(email,display_name,role,password_hash,analyst_id) SELECT 'lama@x.id','Orang Lama','penulis','!x',analyst_id FROM analyst WHERE name='Orang Lama'");
   // masuk bekerja pada skema 0008 (peran penulis lama = hak formdev)
   const pre = new Client('10.27.7.1'); assert.equal((await pre.post('/api/auth/login', { identity: 'form.dev', password: PW.f })).status, 200); assert.equal((await pre.get('/api/me')).json.role, 'penulis');
-  assert.deepEqual((await migrate(db.ownerUrl)).applied, ['0009_f27_peran.sql', '0010_f27_approval.sql']);
+  assert.deepEqual((await migrate(db.ownerUrl)).applied, ['0009_f27_peran.sql', '0010_f27_approval.sql', '0011_f29_hapus_produk.sql']);
   assert.deepEqual((await migrate(db.ownerUrl)).applied, [], 'dapat diulang');
   const roles = Object.fromEntries((await db.owner.query("SELECT display_name, role FROM app_user WHERE NOT is_system")).rows.map((x) => [x.display_name, x.role]));
   assert.equal(roles.Formdev, 'formdev'); assert.equal(roles.Andev, 'andev'); assert.equal(roles.Admin, 'admin'); assert.equal(roles['Orang Lama'], 'penulis');

@@ -17,7 +17,7 @@ export async function listProducts(query) {
       (SELECT count(*) FROM medium m WHERE m.compile_id=c.compile_id) AS medium_count,
       (SELECT count(*) FROM run_visible v WHERE v.compile_id=c.compile_id) AS run_count,
       (SELECT to_char(max(v.test_date),'YYYY-MM-DD') FROM run_visible v WHERE v.compile_id=c.compile_id) AS last_test_date
-    FROM compile c ORDER BY c.product_name, c.strength, c.dosage_form`);
+    FROM compile c WHERE c.deleted_at IS NULL ORDER BY c.product_name, c.strength, c.dosage_form`);
   return { products: r.rows.map((x) => ({ id: Number(x.compile_id), name: productLabel(x), product_name: x.product_name, strength: x.strength, dosage_form: x.dosage_form, api: x.api, api_uncertain: x.api_uncertain, project_code: x.project_code, medium_count: Number(x.medium_count), run_count: Number(x.run_count), last_test_date: x.last_test_date })) };
 }
 
@@ -224,4 +224,53 @@ async function applyMediumMeta(db, compileId, ctx, aid, userId, requestId, ipHas
 function summary(result, a) {
   const row = result.runs[0];
   return { run_id: row.run_id, status: row.status, counts: result.counts, f2_sheet: a.f2?.sheet?.f2 ?? null, kind_sheet: a.f2?.sheet?.kind ?? null, f2_langkah4: a.f2?.langkah4?.f2 ?? null, kind_langkah4: a.f2?.langkah4?.kind ?? null, comparator: a.f2?.ref ? { lot: a.f2.ref.lot, name: a.f2.ref.name } : null };
+}
+
+// ---------- F29: hapus LUNAK produk (menyembunyikan dari daftar; baris dan seluruh run tetap tersimpan, bisa dipulihkan) ----------
+const MAX_REASON = 1000;
+export async function deletedProducts(query) {
+  const r = await query(`SELECT c.compile_id, c.product_name, c.strength, c.dosage_form, c.api, c.project_code, to_char(c.deleted_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS deleted_at,
+      (SELECT count(*) FROM run_visible v WHERE v.compile_id=c.compile_id) AS run_count,
+      (SELECT json_build_object('analyst', a.name, 'reason', e.reason) FROM audit_event e JOIN analyst a ON a.analyst_id=e.analyst_id WHERE e.entity_type='compile' AND e.entity_id=c.compile_id AND e.action='compile_delete' ORDER BY e.event_id DESC LIMIT 1) AS last
+    FROM compile c WHERE c.deleted_at IS NOT NULL ORDER BY c.deleted_at DESC, c.compile_id`);
+  return { products: r.rows.map((x) => ({ id: Number(x.compile_id), name: productLabel(x), product_name: x.product_name, strength: x.strength, dosage_form: x.dosage_form, project_code: x.project_code, deleted_at: x.deleted_at, run_count: Number(x.run_count), deleted_by: x.last?.analyst ?? null, reason: x.last?.reason ?? null })) };
+}
+async function auditCompile(db, { analystId, userId, action, id, reason, requestId, ipHash, changes }) {
+  const e = await db.query('INSERT INTO audit_event(analyst_id,action,entity_type,entity_id,reason,request_id,ip_hash,user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING event_id', [analystId, action, 'compile', id, reason, requestId ?? null, ipHash ?? null, userId ?? null]);
+  for (const [f, o, n] of changes) await db.query('INSERT INTO audit_change(event_id,field_name,old_value,new_value) VALUES ($1,$2,$3,$4)', [e.rows[0].event_id, f, o ?? null, n ?? null]);
+}
+async function lockCompile(db, id) {
+  await db.query('SELECT pg_advisory_xact_lock(hashtext($1), $2::int)', ['compile_del', Number(id) % 2147483647]);   // serialisasi hapus/pulihkan pada produk yang sama
+  const c = (await db.query('SELECT compile_id, product_name, strength, dosage_form, deleted_at FROM compile WHERE compile_id=$1', [id])).rows[0];
+  if (!c) throw new HttpError(404, 'Produk tidak ditemukan');
+  return c;
+}
+function reasonOf(body) {
+  const reason = typeof body?.reason === 'string' ? cleanText(body.reason, { multiline: true }) : '';
+  if (reason === null) throw new HttpError(400, 'Alasan tidak valid', { details: ['reason: ' + BAD_TEXT_MSG] });
+  return reason;
+}
+export async function deleteProduct(db, { id, body, analystName, userId, requestId, ipHash }) {
+  if (body?.confirm !== true) throw new HttpError(400, 'Konfirmasi hapus wajib (confirm: true)');
+  const reason = reasonOf(body);
+  if (!reason || reason.length > MAX_REASON) throw new HttpError(400, 'Alasan hapus wajib');
+  const aid = await ensureAnalyst(db, analystName);
+  const c = await lockCompile(db, id);
+  if (c.deleted_at) throw new HttpError(409, 'Produk sudah dihapus (ada di Produk terhapus)');
+  const n = Number((await db.query('SELECT count(*) AS n FROM run_visible WHERE compile_id=$1', [id])).rows[0].n);
+  if (body.expected_runs !== undefined && body.expected_runs !== n) throw new HttpError(409, `Jumlah run produk berubah sejak dialog dibuka (sekarang ${n}). Muat ulang lalu ulangi.`, { run_count: n });
+  const at = (await db.query('UPDATE compile SET deleted_at=now() WHERE compile_id=$1 AND deleted_at IS NULL RETURNING deleted_at', [id])).rows[0].deleted_at;
+  await auditCompile(db, { analystId: aid, userId, action: 'compile_delete', id, reason, requestId, ipHash, changes: [['deleted_at', null, new Date(at).toISOString()], ['run_count', null, String(n)]] });
+  return { compile_id: id, deleted: true, run_count: n };
+}
+export async function restoreProduct(db, { id, body, analystName, userId, requestId, ipHash }) {
+  const reason = reasonOf(body);
+  if (!reason || reason.length > MAX_REASON) throw new HttpError(400, 'Alasan pulihkan wajib');
+  const aid = await ensureAnalyst(db, analystName);
+  const c = await lockCompile(db, id);
+  if (!c.deleted_at) throw new HttpError(409, 'Produk tidak sedang dihapus');
+  const n = Number((await db.query('SELECT count(*) AS n FROM run_visible WHERE compile_id=$1', [id])).rows[0].n);
+  await db.query('UPDATE compile SET deleted_at=NULL WHERE compile_id=$1', [id]);
+  await auditCompile(db, { analystId: aid, userId, action: 'compile_restore', id, reason, requestId, ipHash, changes: [['deleted_at', new Date(c.deleted_at).toISOString(), null], ['run_count', null, String(n)]] });
+  return { compile_id: id, restored: true, run_count: n };
 }

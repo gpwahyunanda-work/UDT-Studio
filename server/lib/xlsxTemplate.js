@@ -62,6 +62,17 @@ export class Sheet {
   }
   clear(ref) { if (this.cell(ref)) this.set(ref, null); }
   clearRange(c1, r1, c2, r2) { for (let r = r1; r <= r2; r++) { const rw = this.rows.get(r); if (!rw) continue; for (let c = c1; c <= c2; c++) if (rw.cells.has(c)) this.set(colName(c) + r, null); } }
+  // F29: lebar kolom (satuan Excel) dari <cols> pada kepala tab; bawaan 12,63 bila tak tercatat.
+  colWidth(c) { for (const m of this.head.matchAll(/<col\b([^>]*?)\/>/g)) { const a = attrsOf(m[1]); if (c >= Number(a.min) && c <= Number(a.max)) return Number(a.width) || 12.63; } return 12.63; }
+  // F29: gabungkan sel (range 'E15:O15') bila tidak menabrak gabungan lain. true bila berhasil / sudah ada.
+  merge(range) {
+    const [a, b] = range.split(':').map(splitRef), has = [...this.tail.matchAll(/<mergeCell ref="([A-Z]+\d+):([A-Z]+\d+)"\/>/g)].map((m) => [splitRef(m[1]), splitRef(m[2])]);
+    for (const [p, q] of has) { if (p.col === a.col && p.row === a.row && q.col === b.col && q.row === b.row) return true; if (!(q.row < a.row || p.row > b.row || q.col < a.col || p.col > b.col)) return false; }
+    if (/<mergeCells\b/.test(this.tail)) this.tail = this.tail.replace(/<mergeCells count="(\d+)">/, (_m, n) => `<mergeCells count="${Number(n) + 1}">`).replace('</mergeCells>', `<mergeCell ref="${range}"/></mergeCells>`);
+    else return false;
+    return true;
+  }
+  setPage(attrs) { this.tail = this.tail.replace(/<pageSetup\b[^>]*\/>/, `<pageSetup${attrStr(attrs)}/>`); }   // F29: atur orientasi/skala cetak tab
   hideRows(r1, r2) { for (let r = r1; r <= r2; r++) { let rw = this.rows.get(r); if (!rw) { rw = { attrs: { r: String(r) }, cells: new Map() }; this.rows.set(r, rw); } rw.attrs.hidden = '1'; } }
   value(ref) { const c = this.cell(ref); if (!c) return undefined; if (c.is) return unesc(c.is.replace(/<[^>]+>/g, '')); if (c.v == null) return undefined; return c.attrs.t === 's' || c.attrs.t === 'str' ? unesc(c.v) : Number(c.v); }
 
@@ -101,6 +112,29 @@ export class Pkg {
   addOverride(part, type) { this.ct = this.ct.replace('</Types>', `<Override ContentType="${type}" PartName="/${part}"/></Types>`); }
   dropOverride(part) { this.ct = this.ct.replace(new RegExp(`<Override\\b[^>]*PartName="/${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`), ''); }
 
+  // F29: salinan gaya sel `s` dengan bungkus teks (wrapText) dan rata atas; indeks gaya baru. Gaya lain tidak berubah.
+  async wrapStyle(s) {
+    this.styles ??= await this.text('xl/styles.xml'); this.wrapMap ??= new Map();
+    s = Number(s || 0); if (this.wrapMap.has(s)) return this.wrapMap.get(s);
+    const blk = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(this.styles); if (!blk) return s;
+    const xfs = [...blk[1].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)].map((m) => m[0]);
+    let xf = xfs[s] ?? xfs[0];
+    const al = /<alignment\b([^>]*?)\/>/.exec(xf), keep = al ? attrStr(Object.fromEntries(Object.entries(attrsOf(al[1])).filter(([k]) => k === 'horizontal'))) : '';
+    const aln = `<alignment${keep} vertical="top" wrapText="1"/>`;
+    xf = al ? xf.replace(al[0], aln) : (/\/>$/.test(xf) ? xf.replace(/\/>$/, `>${aln}</xf>`) : xf.replace('</xf>', `${aln}</xf>`));
+    xf = /applyAlignment=/.test(xf) ? xf.replace(/applyAlignment="\d"/, 'applyAlignment="1"') : xf.replace(/^<xf/, '<xf applyAlignment="1"');
+    const idx = xfs.length;
+    this.styles = this.styles.replace(blk[0], blk[0].replace(/(<cellXfs\b[^>]*count=")\d+(")/, `$1${idx + 1}$2`).replace('</cellXfs>', xf + '</cellXfs>'));
+    this.put('xl/styles.xml', this.styles); this.wrapMap.set(s, idx); return idx;
+  }
+  // F29: kecilkan rentang grafik yang melewati kolom data terakhir (sel kosong digambar sebagai 0 oleh Excel/LibreOffice bila dispBlanksAs tidak ada) dan setel sel kosong = celah.
+  async trimCharts(name, lastCol) {
+    await this.patchCharts(this.rec(name).path, (x) => {
+      x = x.replace(/<c:f>([^<]*)<\/c:f>/g, (m, f) => `<c:f>${f.replace(/:(\$?)([A-Z]{1,3})(\$?)(\d+)/g, (mm, d1, c, d2, r) => (colNum(c) > lastCol ? `:${d1}${colName(lastCol)}${d2}${r}` : mm))}</c:f>`);
+      if (!/<c:dispBlanksAs\b/.test(x)) x = /<c:plotVisOnly\b[^>]*\/>/.test(x) ? x.replace(/(<c:plotVisOnly\b[^>]*\/>)/, '$1<c:dispBlanksAs val="gap"/>') : x.replace('</c:chart>', '<c:dispBlanksAs val="gap"/></c:chart>');
+      return x;
+    });
+  }
   // Ubah nama tab + semua rujukan grafik pada gambar tab itu.
   async rename(old, neu) {
     const r = this.rec(old); neu = safeName(neu);

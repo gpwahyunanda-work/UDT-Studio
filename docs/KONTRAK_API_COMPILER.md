@@ -60,6 +60,7 @@ Sumber tunggal: `server/authz.js` (dipakai server dan tes). Kolom: tanpa login, 
 | `POST /api/auth/password` | 401 | ya | ya | ya | ya | semua yang sudah masuk |
 | `PUT /api/me/analyst` | 401 | ya | ya | ya | ya | semua yang sudah masuk |
 | `GET /api/products` | 401 | ya | ya | ya | ya | pembaca ke atas |
+| `GET /api/products/deleted` | 401 | 403 | ya | ya | ya | formdev ke atas |
 | `GET /api/products/{id}` | 401 | ya | ya | ya | ya | pembaca ke atas |
 | `GET /api/products/{id}/dashboard` | 401 | ya | ya | ya | ya | pembaca ke atas |
 | `GET /api/products/{id}/export` | 401 | ya | ya | ya | ya | pembaca ke atas |
@@ -78,6 +79,8 @@ Sumber tunggal: `server/authz.js` (dipakai server dan tes). Kolom: tanpa login, 
 | `POST /api/products` | 401 | 403 | ya | ya | ya | formdev ke atas |
 | `POST /api/products/{id}/runs/preview` | 401 | 403 | ya | ya | ya | formdev ke atas |
 | `POST /api/products/{id}/runs` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/products/{id}/delete` | 401 | 403 | ya | ya | ya | formdev ke atas |
+| `POST /api/products/{id}/restore` | 401 | 403 | ya | ya | ya | formdev ke atas |
 | `POST /api/compiles` | 401 | 403 | 403 | ya | ya | andev ke atas (Studio/approval) |
 | `POST /api/compiles/{id}/aliases` | 401 | 403 | ya | ya | ya | formdev ke atas |
 | `PATCH /api/runs/{id}` | 401 | 403 | ya | ya | ya | formdev ke atas |
@@ -454,6 +457,16 @@ Jenis temuan yang dikirim server: **Beda dengan sheet lama** (angka resmi Langka
 ### 3.4 Ekspor
 
 **`GET /api/products/{id}/export?format=xlsx|csv|tsv`**: mengunduh data produk. **Siapa boleh:** pembaca, penulis. `xlsx` = format sheet lama (satu tab per medium, rumus hidup); `csv` dan `tsv` aman terhadap suntikan rumus Excel. Format lain: `400`. Ekspor satu arah (tidak ada baca-balik). Tombol *Ekspor ke sheet* membuka tiga pilihan ini.
+
+**F29, parameter `batches`** (opsional, boleh diulang atau dipisah koma): hanya batch terpilih masuk ekspor. Nilai = kunci baris matriks (`kode` atau `kode varian`; kode tanpa varian = semua variannya). Daftar putih = baris dashboard produk itu; batch yang tidak ada: `400` (`Batch tidak ada pada produk ini`, rincian per nilai) tanpa berkas. Hasil memuat run batch terpilih + run pembanding yang dirujuk perbandingannya. Tanpa parameter (atau kosong) = semua batch (perilaku lama). Medium tanpa data (mis. Air) tidak membuat berkas, tab, atau catatan. Menu *Unduh hasil* mengirim batch yang dicentang (*Batch terpilih (standar)*) atau tidak mengirim apa pun (*Semua batch*) untuk Calculation & Report dan Summary.
+
+### 3.4a Hapus lunak produk (F29)
+
+**`POST /api/products/{id}/delete`** (formdev, andev, admin). Isian: `confirm: true`, `reason` (wajib), `analyst_name` (diketik, wajib), `expected_runs` (opsional: jumlah run yang disebut dialog; berbeda = `409`). Menyembunyikan produk dari daftar, dashboard, ekspor, impor, dan Studio (`compile.deleted_at`); semua baris dan run tetap tersimpan (tanpa DELETE untuk peran aplikasi). Jawaban: `{ deleted: true, run_count }`. Produk 0 run boleh. Sudah terhapus: `409`. Tercatat di audit (`compile_delete`: nama yang diketik, akun, alasan, `run_count`). Impor atau pembuatan produk dengan identitas yang sama menjawab `409` dan menyebut Produk terhapus. Hapus permanen hanya `scripts/purge_compile.mjs` (INDRA).
+
+**`GET /api/products/deleted`** (formdev ke atas): daftar produk terhapus (`id`, `name`, `run_count`, `deleted_at`, `deleted_by`, `reason`).
+
+**`POST /api/products/{id}/restore`** (formdev ke atas): isian `reason` + `analyst_name`; memulihkan produk. Audit `compile_restore`. Admin juga dapat melihat kolom `deleted_at` di Record (tabel `compile`).
 
 ### 3.5 Menambah data (hanya penulis)
 

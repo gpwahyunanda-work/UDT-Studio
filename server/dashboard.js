@@ -9,6 +9,7 @@ import { f2Tim } from './f2tim.js';
 import { officialPair, heldReason } from './f2resmi.js';
 
 const STD = ['1,2', '4,5', '6,8', 'Air'];
+export const STD_VISIBLE = ['1,2', '4,5', '6,8'];   // F29: tiga pH baku selalu jadi kolom/kartu; Air, Release, dan medium lain hanya tampil bila produk punya data di medium itu
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 export const fmt1 = (x) => (fin(x) ? x.toFixed(1).replace('.', ',') : '–');
@@ -70,13 +71,13 @@ export async function buildDashboard(query, id) {
   const TM = [0, ...[...new Set(data.runs.flatMap((r) => r.minutes))].sort((a, b) => a - b)];
 
   // media: empat baku (pH 1,2 / 4,5 / 6,8 / Air); Release bila ada; lain-lain bila ada data
-  const codesWithRuns = new Set(data.runs.filter((r) => r.is_valid).map(codeOf));
+  const codesWithRuns = new Set(data.runs.filter((r) => r.is_valid).map(codeOf)), codesAnyRun = new Set(data.runs.map(codeOf));
   const codes = [...STD];
   if (data.mediums.some((m) => m.code === 'Release')) codes.push('Release');
   for (const m of data.mediums) if (!codes.includes(m.code)) codes.push(m.code);
   const media = codes.map((c) => {
     const m = data.mediums.find((x) => x.code === c);
-    return { id: c, name: labelOfCode(c), desc: m ? m.full_name : (c === 'Air' ? 'Medium air' : (MEDIUM_BAKU[c] || labelOfCode(c))), has: codesWithRuns.has(c), medium_id: m ? m.medium_id : null,
+    return { id: c, name: labelOfCode(c), desc: m ? m.full_name : (c === 'Air' ? 'Medium air' : (MEDIUM_BAKU[c] || labelOfCode(c))), has: codesWithRuns.has(c), visible: STD_VISIBLE.includes(c) || codesAnyRun.has(c), medium_id: m ? m.medium_id : null,
       volume_text: m?.volume_text ?? null, apparatus: m?.apparatus ?? null, rpm_text: m?.rpm_text ?? null, method: m?.method ?? null };
   });
 

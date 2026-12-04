@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="/compiler/compiler-f8.css">
 <link rel="stylesheet" href="/compiler/compiler-f14.css">
 <link rel="stylesheet" href="/compiler/compiler-f28.css">
+<link rel="stylesheet" href="/compiler/compiler-f29.css">
+<link rel="stylesheet" href="/compiler/compiler-print.css" media="print" id="printCss">
 <link rel="icon" type="image/png" href="/theme/pharos-logo.png">
 <script>try{var t=localStorage.getItem("udt_theme")||localStorage.getItem("udt-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 </head>
@@ -43,16 +45,18 @@
         <h1 id="dashTitle" style="margin:0;font-family:var(--pharos-font);font-weight:700;font-size:28px;line-height:1.2">Compile profil disolusi</h1>
         <div id="dashApi" style="color:var(--pharos-muted);font-size:13px"></div>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:10px">
+      <div class="noprint" style="display:flex;flex-wrap:wrap;gap:10px">
         <div style="position:relative"><button type="button" id="expBtn" aria-haspopup="true" aria-expanded="false" style="min-height:44px;padding:0 18px;border:1px solid var(--pharos-blue);background:var(--pharos-white);color:var(--pharos-blue);border-radius:var(--pharos-radius);font-weight:600;font-size:14px;cursor:pointer">Unduh hasil</button><div id="expMenu" role="menu" style="display:none;position:absolute;left:0;top:48px;z-index:20;min-width:330px;max-width:92vw;background:var(--pharos-white);border:1px solid var(--pharos-line);border-radius:var(--pharos-radius);box-shadow:0 0 0 1px var(--pharos-control);padding:6px;flex-direction:column"></div></div>
         <button type="button" id="pngBtn" class="btn2">Unduh grafik (PNG)</button>
         <button type="button" id="printBtn" class="btn2">Cetak</button>
         <button type="button" id="rmBtn" class="btn2" style="display:none">Run terhapus</button>
+        <div id="prodMenuWrap" style="position:relative;display:none"><button type="button" id="prodMenuBtn" class="btn2" aria-haspopup="true" aria-expanded="false" aria-controls="prodMenu">Menu produk</button><div id="prodMenu" role="menu" style="display:none;position:absolute;right:0;top:48px;z-index:20;min-width:240px;flex-direction:column;padding:6px;background:var(--pharos-white);border:1px solid var(--pharos-control);border-radius:var(--pharos-radius);box-shadow:0 4px 14px rgba(20,24,31,.25)"><button type="button" role="menuitem" class="menu-i" data-prodact="del">Hapus produk ini…</button><button type="button" role="menuitem" class="menu-i" data-prodact="list">Produk terhapus…</button></div></div>
         <a href="#form" id="addRunLink" style="display:inline-flex;align-items:center;min-height:44px;padding:0 20px;background:var(--pharos-blue);color:var(--pharos-white);border-radius:var(--pharos-radius);font-weight:600;font-size:14px;text-decoration:none">Tambah data run</a>
       </div>
     </div>
   </header>
   <main style="max-width:1360px;margin:0 auto;padding:24px 40px 56px;display:flex;flex-direction:column;gap:20px">
+    <section id="printHead" aria-hidden="true" style="display:none"></section>
     <div id="notice"></div>
     <section aria-label="Filter dan pembanding" style="background:var(--pharos-white);border:1px solid var(--pharos-line);border-radius:var(--pharos-radius);padding:14px 16px;display:flex;flex-wrap:wrap;gap:16px 28px;align-items:flex-end">
       <div style="display:flex;flex-direction:column;gap:6px">
@@ -81,6 +85,7 @@
         </div>
         <div class="mx-scroll"><div role="table" aria-label="f2 per batch dan medium" id="matrix"></div></div>
         <div id="mxNote" class="mx-note" role="status" aria-live="polite"></div>
+        <div id="flagPrint" aria-hidden="true" style="display:none"></div>
         <div class="mx-legend" style="padding:12px 16px 14px;display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12px;color:var(--pharos-slate);border-top:1px solid var(--pharos-line)">
           <span style="display:inline-flex;align-items:center;gap:6px"><span class="chip k-sim" style="padding:2px 7px"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Similar (f2 ≥ 50)</span>
           <span style="display:inline-flex;align-items:center;gap:6px"><span class="chip k-rap" style="padding:2px 7px"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4l4.2 4L3 12M8.5 4l4.2 4-4.2 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Sangat cepat: keduanya ≥ 85% di 15 menit, f2 hanya informasi</span>

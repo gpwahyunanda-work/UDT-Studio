@@ -1,0 +1,15 @@
+/* F29: menu produk, pilihan batch ekspor, dialog hapus produk, tata letak SATU untuk semua produk, cetak satu halaman. Dimuat terakhir. */
+.menu-i{display:block;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:var(--pharos-radius);background:transparent;color:var(--pharos-ink);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
+.menu-i:hover,.menu-i:focus-visible{background:var(--pharos-blue-tint)}
+.exscope{padding:8px 12px 6px;border-bottom:1px solid var(--pharos-line);display:flex;flex-direction:column;gap:6px}
+.exscope-h{font-size:12px;font-weight:600;color:var(--pharos-slate)}
+.exscope label{display:flex;align-items:flex-start;gap:8px;font-size:13.5px;line-height:1.35;cursor:pointer;min-height:32px}
+.exscope input{margin-top:3px}
+.dp-warn{margin:0 0 10px;padding:10px 12px;border-radius:var(--pharos-radius);background:var(--pharos-red-tint);color:var(--pharos-red);font-size:13.5px}
+.btn-dbtn{border-color:var(--pharos-red);background:var(--pharos-red);color:#fff}
+:root[data-theme="dark"] .btn-dbtn{color:#131A36}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn-dbtn{color:#131A36}}
+/* Tata letak: matriks lebar penuh di atas, grafik 2x2 di bawah, untuk SEMUA produk (termasuk produk kosong). Kolom matriks tidak melebar tanpa batas. */
+#matrix .rw,.split.wide #matrix .rw{grid-template-columns:44px minmax(220px,1.2fr) repeat(var(--mc),minmax(84px,120px)) 36px var(--axw,84px) var(--apw,170px)}
+#matrix .rw .cell{margin:0 4px}
+.chip.k-none{background:var(--pharos-gray);color:var(--pharos-slate);font-weight:600}
