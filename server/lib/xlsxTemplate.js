@@ -64,6 +64,17 @@ export class Sheet {
   clearRange(c1, r1, c2, r2) { for (let r = r1; r <= r2; r++) { const rw = this.rows.get(r); if (!rw) continue; for (let c = c1; c <= c2; c++) if (rw.cells.has(c)) this.set(colName(c) + r, null); } }
   // F29: lebar kolom (satuan Excel) dari <cols> pada kepala tab; bawaan 12,63 bila tak tercatat.
   colWidth(c) { for (const m of this.head.matchAll(/<col\b([^>]*?)\/>/g)) { const a = attrsOf(m[1]); if (c >= Number(a.min) && c <= Number(a.max)) return Number(a.width) || 12.63; } return 12.63; }
+  // F32: lebarkan kolom (hanya naik, tidak pernah mengecil) agar angka tidak tampil '####' di Excel asli (Excel tidak menyusutkan; LibreOffice kadang ya).
+  // need: Map nomor-kolom -> lebar minimum. Rentang <col min..max> dipecah per kolom yang berubah; atribut lain dipertahankan.
+  widenCols(need) {
+    const m = /<cols>([\s\S]*?)<\/cols>/.exec(this.head); if (!m) return;
+    const out = [];
+    for (const cm of m[1].matchAll(/<col\b([^>]*?)\/>/g)) {
+      const a = attrsOf(cm[1]), lo = Number(a.min), hi = Number(a.max), w = Number(a.width);
+      for (let c = lo; c <= hi; c++) { const nw = Math.max(w, need.get(c) || 0); const last = out[out.length - 1]; if (last && last.a.max == c - 1 && Number(last.a.width) === nw && last.base === cm[0]) last.a.max = String(c); else out.push({ base: cm[0], a: { ...a, min: String(c), max: String(c), width: String(nw) } }); }
+    }
+    this.head = this.head.replace(m[0], `<cols>${out.map((o) => `<col${attrStr(o.a)}/>`).join('')}</cols>`);
+  }
   // F29: gabungkan sel (range 'E15:O15') bila tidak menabrak gabungan lain. true bila berhasil / sudah ada.
   merge(range) {
     const [a, b] = range.split(':').map(splitRef), has = [...this.tail.matchAll(/<mergeCell ref="([A-Z]+\d+):([A-Z]+\d+)"\/>/g)].map((m) => [splitRef(m[1]), splitRef(m[2])]);

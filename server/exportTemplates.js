@@ -188,6 +188,17 @@ function writeBlock(sh, s, run, T, V, labels) {
     sh.set(`${c}${s + 19}`, { f: `AVERAGE(${rg})` }); sh.set(`${c}${s + 20}`, { f: `MIN(${rg})` }); sh.set(`${c}${s + 21}`, { f: `MAX(${rg})` }); sh.set(`${c}${s + 22}`, { f: `(STDEV(${rg})/${c}${s + 19})*100` });
   }
 }
+// F32: lebar minimum per kolom (General di Excel: digit bulat + tanda + 1 ruang) agar tak '####'. Dipindai dari nilai sel numerik semua baris.
+export function widthNeeds(sh, c1, c2) {
+  const need = new Map();
+  for (const [, rw] of sh.rows) for (const [c, cell] of rw.cells) {
+    if (c < c1 || c > c2 || cell.v == null || cell.attrs.t === 's' || cell.attrs.t === 'str' || cell.is != null) continue;
+    const x = Number(cell.v); if (!Number.isFinite(x)) continue;
+    const w = String(Math.trunc(Math.abs(x))).length + (x < 0 ? 1 : 0) + (Number.isInteger(x) ? 0 : 3) + 1.5;   // +3: ',dd' agar desimal tetap terlihat
+    need.set(c, Math.max(need.get(c) || 0, w));
+  }
+  return need;
+}
 const f2txt = (x) => (Math.round(x * 10) / 10).toFixed(1);
 
 export async function buildSummaryBook(data, notes) {
@@ -260,6 +271,7 @@ export async function buildSummaryBook(data, notes) {
     if (mine.length) sh.set('A11', 'Catatan: ' + mine.map((x) => x.replace(/^Summary [^:]*: /, '')).join(' | ').slice(0, 800));
   }
   await recalcPkg(pkg);
+  for (const p of pages) { const sh = await pkg.sheet(p.tab); const nd = widthNeeds(sh, 14, 20), mx = Math.max(0, ...nd.values()); sh.widenCols(new Map(mx ? [14, 15, 16, 17, 18, 19, 20].map((c) => [c, mx]) : [])); }   // seragam N..T (satu lebar = terlebar)   // F32: kolom '(Rt-Tt)^2' (N..T) selebar angka terpanjang
   const name = fileSafe(`SUMMARY UDT ${data.compile.product_name}`) + '.xlsx';
   return { name, buffer: await pkg.toBuffer(pages.map((p) => p.tab)), tabs: pages.length };
 }
