@@ -89,7 +89,7 @@ test('B Matriks: produk 5 medium (Empagliflozin 25 dan 10 mg), semua baris, 1366
         // isi sel tidak keluar dari kotak selnya
         kids[i].querySelectorAll('*').forEach((e) => { const q = R(e); if (q.left < -1000) return; if (q.width && q.height && (q.left < a.left - 1 || q.right > a.right + 1) && getComputedStyle(kids[i]).overflow === 'visible') outside.push(ri + ':' + i + ':' + e.tagName); }); }
       if (ri > 0) { heights.push(Math.round(R(r).height)); const hc = r.querySelector('.cell.k-pend'); if (hc) { held++; const vb = r.querySelector('.cell:not(.k-pend)'); heldBox.push([Math.round(R(hc).height), vb ? Math.round(R(vb).height) : null, Math.round(R(hc).width), vb ? Math.round(R(vb).width) : null]); } if (r.querySelector('.vchip')) { withChip++; const n = R(r.querySelector('.bcode')), v = R(r.querySelector('.vchip')); if (v.top < n.bottom - 1) overlaps.push('chip tidak di bawah nama ' + ri); } } });
-    const heads = [...hd.children].map((h) => h.textContent.trim().replace(/\\s+/g, ' ')); const act = rows.filter((r) => r.querySelector('.mg-btn')).map((r) => R(r.querySelector('.mg-btn')).right); const hdAct = R(hd.lastElementChild).right;
+    const heads = [...hd.children].map((h) => h.textContent.trim().replace(/\\s+/g, ' ')); const act = rows.filter((r) => r.querySelector('.mg-btn')).map((r) => R(r.querySelector('.mg-btn')).right); const hdAct = R(hd.children[hd.children.length - 2]).right;
     const batchW = Math.round(R(rows[0].children[1]).width);
     return { cols, mc, n: rows.length, overlaps, outside: [...new Set(outside)].slice(0, 8), heights, held, heldBox, withChip, heads, actRights: [...new Set(act.map((x) => Math.round(x)))], hdAct: Math.round(hdAct), batchW, legend: document.querySelector('.mx-legend').textContent, wide: document.querySelector('.split').classList.contains('wide'), lcw: Math.round(lc.width), rcw: Math.round(rc.width), rcTop: Math.round(rc.top), lcBottom: Math.round(lc.bottom), hscroll: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 }; })()`;
   const table = [];
@@ -98,7 +98,7 @@ test('B Matriks: produk 5 medium (Empagliflozin 25 dan 10 mg), semua baris, 1366
     for (const th of ['light', 'dark']) for (const p of prods) {
       await tab.goto(`${base}/compiler?p=${p.id}#dashboard`, "document.querySelectorAll('#matrix .rw').length > 2"); await theme(th); await tab.sleep(700);
       const d = await tab.ev(CHECK), id = `${p.name} ${w} ${th}`;
-      assert.equal(d.mc, 5, '5 medium ' + id); assert.equal(d.cols, d.mc + 4, 'kolom = centang + batch + medium + peringatan + aksi ' + id);
+      assert.equal(d.mc, 5, '5 medium ' + id); assert.equal(d.cols, d.mc + 5, 'kolom = centang + batch + medium + peringatan + aksi + status approval (F27) ' + id);
       assert.deepEqual(d.overlaps, [], 'tidak ada tumpang tindih sel ' + id); assert.deepEqual(d.outside, [], 'tidak ada isi keluar kotak ' + id);
       assert.ok(d.n >= 3, 'baris ' + id); assert.equal(d.hscroll, false, id);
       assert.equal(d.wide, true, '> 4 medium: matriks lebar penuh ' + id); assert.ok(Math.abs(d.lcw - d.rcw) <= 2, `lebar kartu matriks = lebar kartu grafik ${id}`); assert.ok(d.rcTop >= d.lcBottom - 1, 'grafik di bawah matriks ' + id);
@@ -106,7 +106,7 @@ test('B Matriks: produk 5 medium (Empagliflozin 25 dan 10 mg), semua baris, 1366
       const nonChip = Math.min(...d.heights); assert.ok(Math.max(...d.heights) - nonChip <= 22, `baris ber-chip tidak lebih tinggi dari baris lain > 1 baris teks ${id}: ${d.heights}`);
       assert.deepEqual(d.actRights.length, 1, 'tombol Kelola lurus (tepi kanan sama) ' + id + JSON.stringify(d.actRights));
       assert.ok(Math.abs(d.actRights[0] - d.hdAct) <= 12, 'tombol Kelola sejajar dengan header Aksi ' + id);
-      assert.equal(d.heads[d.heads.length - 1], 'Aksi'); assert.ok(d.heads.some((x) => x.startsWith('Release')) && d.heads.some((x) => x.startsWith('Air')));
+      assert.equal(d.heads[d.heads.length - 2], 'Aksi'); assert.equal(d.heads[d.heads.length - 1], 'Status Approval'); assert.ok(d.heads.some((x) => x.startsWith('Release')) && d.heads.some((x) => x.startsWith('Air')));
       for (const hb of d.heldBox) assert.ok(hb[3] === null || (Math.abs(hb[0] - hb[1]) <= 1), 'sel ditahan setinggi sel nilai ' + id + JSON.stringify(hb));
       for (const k of ['Ditahan saat impor', 'Run tidak valid', 'Ada temuan di Perlu dicek', 'penanda batch', 'Baru dikirim', 'Similar', 'Not Similar', 'Sangat cepat', 'Angka resmi = Langkah 4']) assert.ok(d.legend.includes(k), `legenda memuat "${k}" ${id}`);
       table.push({ produk: p.name, w, tema: th, baris: d.n, kolom: d.cols, batchW: d.batchW, tinggi: [Math.min(...d.heights), Math.max(...d.heights)], ditahan: d.held, chip: d.withChip, lebar_penuh: d.wide, tumpang_tindih: d.overlaps.length });
@@ -132,5 +132,5 @@ test('B2 Vastrol (3 medium + Air/Release): matriks tetap dua kolom (matriks kiri
   await tab.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1000, deviceScaleFactor: 1, mobile: false });
   await tab.goto(`${base}/compiler?p=${p.id}#dashboard`, "document.querySelectorAll('#matrix .rw').length > 2"); await tab.sleep(600);
   const d = await tab.ev(`(() => { const hd = document.querySelector('#matrix .rw.hd'); const ov = []; document.querySelectorAll('#matrix .rw').forEach((r, ri) => { const k = [...r.children].map((e) => e.getBoundingClientRect()); for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) if (k[i].width && k[j].width && k[i].left < k[j].right - .5 && k[j].left < k[i].right - .5 && k[i].top < k[j].bottom - .5 && k[j].top < k[i].bottom - .5) ov.push(ri + ':' + i + 'x' + j); }); return { ov, wide: document.querySelector('.split').classList.contains('wide'), cols: hd.children.length, mc: Number(getComputedStyle(document.getElementById('matrix')).getPropertyValue('--mc')) }; })()`);
-  assert.deepEqual(d.ov, []); assert.equal(d.cols, d.mc + 4);
+  assert.deepEqual(d.ov, []); assert.equal(d.cols, d.mc + 5);   // F27: + Status Approval
 });
