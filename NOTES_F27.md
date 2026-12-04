@@ -31,3 +31,7 @@ F26 sudah memakai 0008, jadi: **0009** = peran (`db/migrations/0009_f27_peran.sq
 - Tes baru: `tests/37_f27_peran_approval` (matriks peran, hak halaman/menu, rate limit, approval lengkap + reset otomatis + riwayat + tanpa kolom terlarang, hak DB, migrasi mundur/maju + 3 akun bersama tetap masuk + akun lain tidak disentuh), `tests/38_f27_ui_browser` (CDP 9222: kolom, dialog, menu per peran, 403 Studio, cetak).
 - Tes lama diperbarui (bukan dilewati): 03 (versi 10, 25 tabel; sebuah `assert` yang tak sengaja ter-komentar oleh F26 dipulihkan), 04 (versi 10, peran andev), 10, 17 (matriks 4 peran + dokumen 5 kolom), 19 (peran seed, jalur andev-saja), 20, 21 (25 tabel, tulis Record admin), 23 (kolom +1). Helper `loggedIn` = andev, `formdevLoggedIn` baru.
 - hotspot: compiler/app.js (satu IIFE ~1000+ baris, tambah ~70 baris approval), server/app.js.
+
+## Hasil uji akhir
+Per berkas (satu berkas per waktu, klaster uji `udt-f27-pg`, `UDT_TEST_DOCKER=udt-f27-pg` untuk tests/11): **36 berkas, 302 uji, 302 lulus, 0 gagal, 0 dilewati** (`evidence/f27/npm_test_per_berkas.txt`). Tes tests/23 dan tests/36/38 memakai Chrome agen (CDP 9222). Bukti tangkapan layar: `evidence/f27/*.png` (kolom approval, dialog awal/terverifikasi/disetujui+riwayat, reset otomatis, menu per peran, 403 Studio untuk formdev, cetak).
+Wadah `udt-f27-pg` sengaja dibiarkan hidup (hanya untuk uji; hapus dengan `docker rm -f udt-f27-pg`).
