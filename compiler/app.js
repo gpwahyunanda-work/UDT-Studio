@@ -647,7 +647,7 @@ function openAppr(key) {
     var a = apInfo(row), l = acts(a.status);
     var h = (cur.msg ? '<div role="status" style="margin:0 0 10px;padding:8px 10px;border-radius:var(--pharos-radius);background:var(--pharos-blue-tint);color:var(--pharos-blue-dark);font-size:13px">' + esc(cur.msg) + '</div>' : '');
     h += '<div style="margin:0 0 10px">Status saat ini: <span class="apb ap-' + esc(a.status) + '">' + esc(AP_TXT[a.status]) + '</span></div>';
-    h += '<div class="mg-note" style="margin:0 0 10px">Dicatat atas nama yang diketik: sistem tidak dapat membuktikan kewenangan pejabat dari akun bersama. Yang tersimpan: nama pejabat, jabatan, catatan, akun penindak, dan waktu. Bila data run batch ini berubah, dihapus, atau ditimpa, status otomatis kembali Belum diverifikasi (riwayat tetap).</div>';
+    h += '<div class="mg-note" style="margin:0 0 10px">Dicatat atas nama yang diketik: sistem tidak dapat membuktikan kewenangan pejabat dari akun bersama. Yang tersimpan: nama pejabat, jabatan, catatan, akun penindak, dan waktu. Bila data run batch ini berubah, dihapus, atau ditimpa, status otomatis kembali Belum diverifikasi (riwayat tetap). Menambah produk pembanding yang diketik tidak mengubah status; periksa f2 barunya dan batalkan status bila perlu diverifikasi ulang.</div>';
     if (l.length) {
       h += '<label class="mg-field">Tindakan<select id="ap-act">' + l.map(function (x) { return '<option value="' + x + '">' + esc(AP_ACT[x]) + '</option>'; }).join('') + '</select></label>' +
         '<label class="mg-field">Nama pejabat (wajib diketik)<input id="ap-name" maxlength="80" autocomplete="off"></label>' +
@@ -1084,12 +1084,23 @@ function newProduct() {
 
 // simpan ke database
 save.addEventListener('click', function () { if (save.getAttribute('aria-disabled') === 'false') doSave(); });
-function doSave() {
+function doSave() {   // F31 (F30-02): untuk pembanding, muat status approval dulu agar peringatan akurat
+  if (collect().body.kind !== 'pembanding') return doSave2();
+  loadAppr().then(doSave2, doSave2);
+}
+function apprWarn(c) {   // F31: pembanding yang diketik tidak mereset approval (pemicu hanya pada baris comparison), jadi beri tahu analis
+  if (c.kind !== 'pembanding' || !D) return '';
+  var out = [];
+  D.runs.forEach(function (r) { if (r.comp) return; var s = apInfo(r).status; if (s === 'terverifikasi' || s === 'disetujui') out.push('<div>Batch ' + esc(r.key) + ' sudah ' + (s === 'disetujui' ? 'disetujui' : 'diverifikasi') + '; angka f2 baru muncul setelah pembanding ini ditambahkan. Batalkan status bila perlu diverifikasi ulang.</div>'); });
+  return out.length ? '<div class="apwarn" role="note" style="margin-top:10px;padding:10px 12px;border-radius:var(--pharos-radius);background:var(--pharos-yellow-tint);color:var(--pharos-warn-ink)">' + out.join('') + '</div>' : '';
+}
+function doSave2() {
   var c = collect().body, mi = mediumInfo(), prev = lastPrev, name = anaValid(ana.value);
   var f = prev.f2 && prev.f2.langkah4;
   var sum = '<div style="font-size:13.5px"><div><b>' + esc(INFO.product.name) + '</b>' + (c.kind === 'pembanding' ? ' <span style="font-size:12px;background:var(--pharos-ink);color:var(--pharos-white);border-radius:var(--pharos-radius);padding:1px 6px">PEMBANDING: ' + esc(c.brand) + '</span>' : '') + ', batch <b>' + esc(c.batch) + '</b>' + (c.variant ? ' (' + esc(c.variant) + ')' : '') + ', ' + esc(mi ? mi.name : '') + '</div>' +
     '<div style="margin-top:6px">Vessel terisi: ' + prev.n_vessels + ' \u00b7 titik waktu: ' + c.timepoints.length + (f && f.f2 !== null ? ' \u00b7 f2 ' + fmt(f.f2) + ' (' + esc(KT[f.kind]) + ') terhadap ' + esc(prev.comparator.name) : ' \u00b7 tanpa f2') + '</div>' +
     '<div style="margin-top:6px">Analis: <b>' + esc(name) + '</b></div>' +
+    apprWarn(c) +
     (prev.duplicate.status === 'bentrok' ? '<div style="margin-top:10px;padding:10px 12px;border-radius:var(--pharos-radius);background:var(--pharos-yellow-tint);color:var(--pharos-warn-ink)"><b>Identitas run sudah ada</b> dengan nilai yang berbeda. Pilih tindakan.</div>' : '') + '</div>';
   var btns = prev.duplicate.status === 'bentrok'
     ? [{ text: 'Batal', value: null }, { text: 'Simpan sebagai run ulang', value: 'ulang' }, { text: 'Timpa run lama', value: 'timpa', primary: true }]
