@@ -313,6 +313,11 @@ function render() {
   var ex = ''; var lk = 'display:block;padding:8px 12px;border-radius:var(--pharos-radius);color:var(--pharos-ink);text-decoration:none;font-size:13.5px;line-height:1.35';
   var ds = 'display:block;font-size:12px;color:var(--pharos-muted);font-weight:400';
   var base = '/api/products/' + PID + '/export?format=';
+  // F31 (F30-01): Report/Summary resmi memuat paling banyak 7 titik waktu; beri tahu SEBELUM mengunduh
+  var scopeRows = st.expScope === 'all' ? D.runs : D.runs.filter(function (r) { return st.sel.indexOf(r.key) >= 0; });
+  if (cRun && scopeRows.indexOf(cRun) < 0) scopeRows = scopeRows.concat([cRun]);
+  var over = MED.map(function (m) { var mx = 0; scopeRows.forEach(function (r) { var pf = r.prof[m.id]; if (pf && pf.points > mx) mx = pf.points; }); return { name: m.name, n: mx }; }).filter(function (x) { return x.n > 7; });
+  if (over.length) ex += '<div class="exwarn" role="note"><b>Report resmi hanya memuat 7 titik waktu.</b> ' + over.map(function (x) { return esc(x.name) + ' punya ' + x.n + ' titik'; }).join('; ') + ', jadi untuk ' + 'medium itu' + ' hanya Calculation yang dibuat. Report dan Summary-nya dilewati dan dicatat di CATATAN.txt dalam berkas zip. Data tetap utuh di Compiler dan tetap ada di Calculation.</div>';
   var selTxt = st.sel.length ? st.sel.map(function (k) { return esc(k); }).join(', ') : 'belum ada yang dicentang';
   ex += '<div role="group" aria-label="Batch yang masuk ke Calculation &amp; Report dan Summary" class="exscope"><div class="exscope-h">Batch yang diunduh (Calculation &amp; Report, Summary)</div>' +
     '<label><input type="radio" name="exscope" value="sel"' + (st.expScope === 'all' ? '' : ' checked') + '> <span><b>Batch terpilih (standar)</b><span style="' + ds + '">' + st.sel.length + ' batch: ' + selTxt + '</span></span></label>' +

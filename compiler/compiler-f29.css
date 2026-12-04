@@ -13,3 +13,4 @@
 #matrix .rw,.split.wide #matrix .rw{grid-template-columns:44px minmax(220px,1.2fr) repeat(var(--mc),minmax(84px,120px)) 36px var(--axw,84px) var(--apw,170px)}
 #matrix .rw .cell{margin:0 4px}
 .chip.k-none{background:var(--pharos-gray);color:var(--pharos-slate);font-weight:600}
+.exwarn{margin:6px 12px;padding:8px 10px;border-radius:var(--pharos-radius);background:var(--pharos-yellow-tint);color:var(--pharos-warn-ink);font-size:12.5px;line-height:1.4}

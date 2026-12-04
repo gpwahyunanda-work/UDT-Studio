@@ -26,7 +26,7 @@ export function runIssue(run, maxT) {
   const V = maxV(run);
   if (V > 12) return `lebih dari 12 vessel (${V})`;
   if (!run.minutes.length) return 'tanpa titik waktu';
-  if (run.minutes.length > maxT) return `${run.minutes.length} titik waktu (template memuat ${maxT})`;
+  if (run.minutes.length > maxT) return maxT === 7 ? `${run.minutes.length} titik waktu, sedangkan Report dan Summary resmi hanya memuat ${maxT} titik waktu` : `${run.minutes.length} titik waktu, sedangkan Calculation resmi hanya memuat ${maxT} titik waktu`;
   return null;
 }
 const sameMinutes = (a, b) => a.minutes.length === b.minutes.length && a.minutes.every((x, i) => x === b.minutes[i]);

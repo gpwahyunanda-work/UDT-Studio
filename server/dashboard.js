@@ -103,7 +103,7 @@ export async function buildDashboard(query, id) {
       const r = cand[0], p = prof.get(r.run_id);
       if (!p || p.error) continue;
       const held = heldReason(r);   // F8 (e) + F17: satu fungsi sumber (f2resmi.js) untuk dashboard dan ekspor
-      e.prof[code] = { ...alignedAvg(p, TM), run_id: r.run_id, role: roles.get(r.run_id), valid: r.is_valid, vessels: Object.keys(r.vessels).length, date: r.test_date || null, note: r.note || null, held };
+      e.prof[code] = { ...alignedAvg(p, TM), run_id: r.run_id, role: roles.get(r.run_id), valid: r.is_valid, vessels: Object.keys(r.vessels).length, points: r.minutes.length, date: r.test_date || null, note: r.note || null, held };
       if (held) e.held[code] = held;
       if (!r.is_valid) e.invalid[code] = r.invalid_reason || 'Tidak valid';
       e.run_ids[code] = r.run_id; e.extra += cand.length - 1;
