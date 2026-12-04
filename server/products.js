@@ -37,7 +37,10 @@ export async function productInfo(query, id) {
   const tests = new Map();
   for (const r of data.runs) if (!comps.has(r.batch_no)) tests.set(r.brand_name, (tests.get(r.brand_name) || 0) + 1);
   const brand = [...tests.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || productLabel(data.compile);
-  return { product: { id, name: productLabel(data.compile), api: data.compile.api, api_uncertain: !!data.compile.api_uncertain }, mediums, comparators: [...comps.values()].sort((a, b) => b.used - a.used), test_brand: brand, batches: [...new Set(data.runs.map((r) => r.batch_no))] };
+  // F26 (B): daftar pilihan combobox = nilai yang sudah ada pada semua produk, paling sering dulu (pengguna tetap boleh mengetik bebas)
+  const distinct = async (expr) => (await query(`SELECT ${expr} AS v, count(*) AS n FROM medium WHERE ${expr} IS NOT NULL AND btrim(${expr}) <> '' GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 60`)).rows.map((x) => x.v);
+  const options = { volume: await distinct('volume_text'), apparatus: await distinct("concat_ws(' \u00b7 ', nullif(btrim(apparatus),''), nullif(btrim(rpm_text),''))"), method: await distinct('method') };
+  return { options, product: { id, name: productLabel(data.compile), api: data.compile.api, api_uncertain: !!data.compile.api_uncertain }, mediums, comparators: [...comps.values()].sort((a, b) => b.used - a.used), test_brand: brand, batches: [...new Set(data.runs.map((r) => r.batch_no))] };
 }
 
 // ---------- validasi isian run ----------
@@ -68,12 +71,32 @@ function readRun(body) {
   if (!values.length && !err.length) err.push('vessel: minimal satu vessel terisi');
   if (new Set(values.map((v) => v.no)).size !== values.length) err.push('vessel: nomor ganda');
   if (values.some((v) => v.values.some((x) => x !== null && (x < -5 || x > 150)))) err.push('persen terlarut di luar rentang wajar (-5 sampai 150)');   // F11 K-4
+  const kind = body.kind === undefined || body.kind === null || body.kind === '' ? 'uji' : body.kind;
+  if (!['uji', 'pembanding'].includes(kind)) err.push('jenis data: harus uji atau pembanding');
+  let brand = null;
+  if (kind === 'pembanding') {   // F26 (F): merek pembanding wajib, disimpan seperti pembanding dari Studio
+    const bc = typeof body.brand === 'string' ? cleanText(body.brand) : '';
+    if (bc === null || !bc || Array.from(bc).length < 2 || bc.length > 100) err.push('merek pembanding: wajib, 2 sampai 100 karakter, ' + BAD_TEXT_MSG); else brand = bc;
+  }
+  const meta = readMeta(body.meta, err);
   if (err.length) throw new HttpError(400, 'Masukan tidak valid', { details: err.slice(0, 20) });
   // urut menurut menit; nilai ikut
   const order = tp.map((t, i) => [t, i]).sort((a, b) => a[0] - b[0]);
-  return { code, batch, variant, date, minutes: order.map((o) => o[0]), values: values.map((v) => ({ no: v.no, values: order.map((o) => v.values[o[1]]) })) };
+  return { kind, brand, meta, code, batch, variant, date, minutes: order.map((o) => o[0]), values: values.map((v) => ({ no: v.no, values: order.map((o) => v.values[o[1]]) })) };
 }
 
+// F26 (B): identitas medium yang diketik analis (volume, alat dan kecepatan, metode). Kosong = tidak diubah. "Alat \u00b7 rpm" dipisah pada titik tengah pertama.
+function readMeta(m, err) {
+  const out = { volume_text: null, apparatus: null, rpm_text: null, method: null, has: { volume: false, app: false, method: false } };
+  if (m === undefined || m === null) return out;
+  if (typeof m !== 'object' || Array.isArray(m)) { err.push('meta: harus objek'); return out; }
+  const one = (k, label) => { const v = m[k]; if (v === undefined || v === null || v === '') return null; const c = typeof v === 'string' ? cleanText(v) : null; if (c === null) { err.push(`${label}: harus teks, ${BAD_TEXT_MSG}`); return null; } if (!c) return null; if (c.length > 200) { err.push(`${label}: maks 200 karakter`); return null; } return c; };
+  out.volume_text = one('volume_text', 'volume medium'); out.method = one('method', 'metode analisis');
+  const a = one('apparatus_text', 'alat dan kecepatan');
+  if (a) { const i = a.indexOf('\u00b7'); out.apparatus = (i >= 0 ? a.slice(0, i) : a).trim() || null; out.rpm_text = i >= 0 ? (a.slice(i + 1).trim() || null) : null; }
+  out.has = { volume: out.volume_text !== null, app: a !== null, method: out.method !== null };
+  return out;
+}
 const vesselMap = (values) => Object.fromEntries(values.map((v) => [v.no, v.values]));
 const CODE_LABEL = { very_rapid: 'sangat cepat', similar: 'Similar', not_similar: 'Not Similar', na: 'belum dapat dihitung' };
 
@@ -83,10 +106,12 @@ async function context(query, id, body) {
   const run = readRun(body);
   const refIds = new Set(data.comparisons.map((c) => c.ref_run_id));
   const compBatches = new Set(data.runs.filter((r) => refIds.has(r.run_id) || r.role === 'reference').map((r) => r.batch_no));
-  if (compBatches.has(run.batch)) throw new HttpError(400, 'Masukan tidak valid', { details: ['batch: nomor batch ini sudah dipakai sebagai pembanding'] });
+  if (run.kind === 'pembanding') {   // F26 (F): satu nomor batch = satu peran; pembanding boleh ditambah per medium untuk batch pembanding yang sama
+    if (data.runs.some((r) => r.batch_no === run.batch && !compBatches.has(r.batch_no))) throw new HttpError(400, 'Masukan tidak valid', { details: ['batch: nomor batch ini sudah dipakai sebagai produk uji; pilih nomor batch lain untuk pembanding'] });
+  } else if (compBatches.has(run.batch)) throw new HttpError(400, 'Masukan tidak valid', { details: ['batch: nomor batch ini sudah dipakai sebagai pembanding'] });
   const medium = data.mediums.find((m) => m.code === run.code) || null;
   let ref = null;
-  if (typeof body.comparator === 'string' && body.comparator) {
+  if (run.kind !== 'pembanding' && typeof body.comparator === 'string' && body.comparator) {
     const cands = data.runs.filter((r) => r.batch_no === body.comparator && r.is_valid && data.mediums.find((m) => m.medium_id === r.medium_id)?.code === run.code && compBatches.has(r.batch_no));
     cands.sort((a, b) => (b.test_date || '').localeCompare(a.test_date || '') || b.run_id - a.run_id);
     ref = cands[0] || null;
@@ -116,7 +141,7 @@ function analyse({ data, run, ref }) {
   return out;
 }
 
-function checksOf(a, run, dup) {
+function checksOf(a, run, dup) {   // run = hasil readRun
   const checks = [];
   const bad = rsdOutOfLimit(step4, a._tp);   // F15: aturan RSD Langkah 4 (Studio), bukan angka di server
   if (!bad.length) checks.push({ level: 'ok', text: 'RSD semua titik dalam batas Langkah 4 (PerBPOM 11/2022).' });
@@ -126,15 +151,25 @@ function checksOf(a, run, dup) {
   else if (dup.status === 'terhapus') checks.push({ level: 'warn', text: 'Run yang sama persis pernah dihapus; menyimpan akan memulihkannya.' });
   else checks.push({ level: 'warn', text: 'Identitas run sudah ada di database dengan nilai yang berbeda. Pilih: timpa, simpan sebagai run ulang, atau batal.' });
   checks.push({ level: 'info', text: `${a.n_vessels} dari 12 vessel terisi. Rata-rata dihitung dari vessel yang terisi.` });
+  if (run.kind === 'pembanding') checks.push({ level: 'info', text: `Data ini disimpan sebagai produk PEMBANDING (${run.brand}), dipakai sebagai acuan f2 untuk produk uji pada medium yang sama.` });
   return checks;
 }
 
+// F26 (B): nilai yang diketik analis menang atas nilai tersimpan/turunan; yang kosong memakai nilai tersimpan, lalu medium pertama produk.
+function mediumOf(ctx) {
+  const { run, medium, data } = ctx, m = run.meta, d0 = data.mediums[0];
+  const appTyped = m.has.app;
+  return { code: run.code, full_name: medium ? medium.full_name : (MEDIUM_BAKU[run.code] || labelOfCode(run.code)),
+    volume_text: m.volume_text ?? medium?.volume_text ?? d0?.volume_text ?? null,
+    apparatus: appTyped ? m.apparatus : (medium?.apparatus ?? d0?.apparatus ?? null), rpm_text: appTyped ? m.rpm_text : (medium?.rpm_text ?? d0?.rpm_text ?? null),
+    method: m.method ?? medium?.method ?? d0?.method ?? null, method_ref: medium?.method_ref ?? null };
+}
 function packageOf(ctx, a, brand) {
   const { run, medium } = ctx;
   return {
     compile_id: ctx.data.compile.compile_id,
-    mediums: [{ code: run.code, full_name: medium ? medium.full_name : (MEDIUM_BAKU[run.code] || labelOfCode(run.code)), volume_text: medium?.volume_text ?? ctx.data.mediums[0]?.volume_text ?? null, apparatus: medium?.apparatus ?? ctx.data.mediums[0]?.apparatus ?? null, rpm_text: medium?.rpm_text ?? ctx.data.mediums[0]?.rpm_text ?? null, method: medium?.method ?? ctx.data.mediums[0]?.method ?? null, method_ref: medium?.method_ref ?? null }],
-    runs: [{ key: 'f6', medium_code: run.code, brand_name: brand, batch_no: run.batch, role: 'uji', variant: run.variant, test_date: run.date, manufacturer_site: null, note: null, is_valid: true, invalid_reason: null, timepoints: run.minutes, values: run.values }],
+    mediums: [mediumOf(ctx)],
+    runs: [{ key: 'f6', medium_code: run.code, brand_name: run.kind === 'pembanding' ? run.brand : brand, batch_no: run.batch, role: run.kind === 'pembanding' ? 'reference' : 'uji', variant: run.variant, test_date: run.date, manufacturer_site: null, note: null, is_valid: true, invalid_reason: null, timepoints: run.minutes, values: run.values }],
     comparisons: [],
   };
 }
@@ -167,6 +202,7 @@ export async function saveRun(db, query, id, body, { analystName, userId, reques
   }
   const { result } = await commitPackage(db, { pkg, kind: 'studio', analystId: aid, userId, pushId: body.push_id, decisions, requestId, ipHash });
   const row = result.runs[0];
+  await applyMediumMeta(db, id, ctx, aid, userId, requestId, ipHash);
   if (row.run_id && ['baru', 'ditimpa', 'run_ulang'].includes(row.status) && ctx.ref && a._l4 && !a._l4.error && Number.isFinite(a._l4.f2)) {
     const f = a._l4, out = f.usedRef.map((x, i) => (x - f.usedTest[i]) ** 2);
     const mid = Number((await db.query('SELECT medium_id FROM medium WHERE compile_id=$1 AND code=$2 ORDER BY medium_id LIMIT 1', [id, ctx.run.code])).rows[0].medium_id);
@@ -174,6 +210,16 @@ export async function saveRun(db, query, id, body, { analystName, userId, reques
     if (ins.rowCount) for (const [i, x] of out.entries()) await db.query('INSERT INTO comparison_point(comparison_id,seq,sq_diff) VALUES ($1,$2,$3::numeric)', [ins.rows[0].comparison_id, i + 1, String(x)]);
   }
   return { replay: false, ...summary(result, a) };
+}
+// F26 (B): medium sudah ada dan analis mengetik nilai yang berbeda -> perbarui teks medium (kolom deskriptif) dan catat nilai lama/baru di jejak.
+async function applyMediumMeta(db, compileId, ctx, aid, userId, requestId, ipHash) {
+  const m = ctx.run.meta, cur = ctx.medium; if (!cur || !(m.has.volume || m.has.app || m.has.method)) return;
+  const next = { volume_text: m.has.volume ? m.volume_text : cur.volume_text, apparatus: m.has.app ? m.apparatus : cur.apparatus, rpm_text: m.has.app ? m.rpm_text : cur.rpm_text, method: m.has.method ? m.method : cur.method };
+  const changes = ['volume_text', 'apparatus', 'rpm_text', 'method'].filter((k) => (cur[k] ?? null) !== (next[k] ?? null)).map((k) => [k, cur[k] ?? null, next[k] ?? null]);
+  if (!changes.length) return;
+  await db.query('UPDATE medium SET volume_text=$2, apparatus=$3, rpm_text=$4, method=$5 WHERE medium_id=$1', [cur.medium_id, next.volume_text, next.apparatus, next.rpm_text, next.method]);
+  const e = await db.query("INSERT INTO audit_event(analyst_id,action,entity_type,entity_id,reason,request_id,ip_hash,user_id) VALUES ($1,'medium_update','medium',$2,$3,$4,$5,$6) RETURNING event_id", [aid, cur.medium_id, 'Diketik analis saat Tambah data run', requestId ?? null, ipHash ?? null, userId ?? null]);
+  for (const [f, o, n] of changes) await db.query('INSERT INTO audit_change(event_id,field_name,old_value,new_value) VALUES ($1,$2,$3,$4)', [e.rows[0].event_id, f, o, n]);
 }
 function summary(result, a) {
   const row = result.runs[0];

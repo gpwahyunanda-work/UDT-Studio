@@ -280,9 +280,9 @@ export async function commitPackage(db, { pkg, kind, analystId, userId, pushId, 
     else if (c.status === 'bentrok' && dec === 'batal') { status.set(r.key, 'dibatalkan'); continue; }
     else {
       const ins = await db.query(
-        `INSERT INTO run(compile_id,batch_id,medium_id,variant,test_date,manufacturer_site,note,is_valid,invalid_reason,content_hash,source,push_id,import_id,created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING run_id`,
-        [compileId, batchId.get(r.batch_no), mediumId.get(r.medium_code), r.variant, r.test_date, r.manufacturer_site, r.note, r.is_valid, r.invalid_reason, c.hash, kind === 'studio' ? 'studio' : 'sheet', kind === 'studio' ? pushId : null, importId, analystId]);
+        `INSERT INTO run(compile_id,batch_id,medium_id,variant,test_date,manufacturer_site,note,is_valid,invalid_reason,content_hash,source,push_id,import_id,created_by,role_declared)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING run_id`,
+        [compileId, batchId.get(r.batch_no), mediumId.get(r.medium_code), r.variant, r.test_date, r.manufacturer_site, r.note, r.is_valid, r.invalid_reason, c.hash, kind === 'studio' ? 'studio' : 'sheet', kind === 'studio' ? pushId : null, importId, analystId, r.role === 'reference' ? 'pembanding' : 'uji']);   // F26: peran tercatat eksplisit (run tanpa perbandingan tidak lagi otomatis 'pembanding')
       const rid = Number(ins.rows[0].run_id);
       runId.set(r.key, rid);
       await db.query('INSERT INTO run_timepoint(run_id,seq,minute) SELECT $1, s, m::numeric FROM unnest($2::int[], $3::text[]) AS t(s, m)', [rid, r.timepoints.map((_, j) => j + 1), r.timepoints.map(String)]);   // satu perjalanan ke database per run

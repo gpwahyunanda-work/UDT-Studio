@@ -28,6 +28,9 @@ var TH_COL = 'padding:6px 3px;font-weight:600;font-size:12px;color:var(--pharos-
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function fdate(s) { var p = s.split('-'); return Number(p[2]) + ' ' + MON[parseInt(p[1], 10) - 1] + ' ' + p[0]; }
+function fmtR(x) {   // F26 (E): Average/Min/Max/%RSD = format sel Master_Report.xlsx ("0": tanpa desimal, bulat setengah-menjauhi-nol seperti Excel); hitungan tetap angka penuh
+  if (!(typeof x === 'number' && isFinite(x))) return '\u2013'; var r = Math.round(Math.abs(x) + 1e-9) * (x < 0 ? -1 : 1); return String(r === 0 ? 0 : r);
+}
 function fmt(x, d) { return (typeof x === 'number' && isFinite(x)) ? x.toFixed(d == null ? 1 : d).replace('.', ',') : '–'; }
 // F12: nama analis/pemeriksa DIKETIK pengguna; diingat per sesi peramban (sessionStorage), tetap bisa diubah. Dikirim pada tiap simpan/impor/ubah/hapus/pulihkan (server menolak kosong: 400).
 var ANA_KEY = 'udt_analyst', WRITE_ANA = /^\/api\/(products|products\/\d+\/runs|compiles\/\d+\/aliases|runs\/\d+|runs\/\d+\/(delete|restore)|imports\/xlsx|ingest\/commit)(\?.*)?$/;
@@ -395,6 +398,7 @@ function mgBody(key, mode, msg) {
         '<label class="mg-field">Alasan (wajib bila Tidak valid)<input id="mg-rs" maxlength="400" value="' + esc(row.invalid[it.code] || '') + '"></label>' +
         '<label class="mg-field">Catatan<textarea id="mg-nt" rows="2" maxlength="4000">' + esc(it.p.note || '') + '</textarea></label>' +
         '<label class="mg-field">Varian<input id="mg-vr" maxlength="100" value="' + esc(row.variant || '') + '"></label>' +
+        '<label class="mg-field">Peran data (Uji = produk yang diuji; Pembanding = acuan f2)<select id="mg-role"><option value="uji"' + (it.p.role === 'pembanding' ? '' : ' selected') + '>Produk uji</option><option value="pembanding"' + (it.p.role === 'pembanding' ? ' selected' : '') + '>Produk pembanding</option></select></label>' +
         '<div style="display:flex;gap:8px"><button type="button" class="btn1" data-mg="save" data-id="' + id + '">Simpan perubahan</button><button type="button" class="btn2" data-mg="cancel">Batal</button></div></div>';
     } else if (md === 'del') {
       h += '<div style="margin-top:10px"><label class="mg-field">Alasan hapus (wajib)<input id="mg-rs" maxlength="400"></label><label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 10px"><input type="checkbox" id="mg-ok"> Ya, hapus run ini dari tampilan (bisa dipulihkan)</label>' +
@@ -441,6 +445,7 @@ function openManage(key) {
         if (!valid) { if (rs !== (row.invalid[it.code] || '')) body.invalid_reason = rs; if (!rs) { cur.msg = 'Status Tidak valid wajib beralasan.'; paint(); return; } }
         if (nt !== (it.p.note || '')) body.note = nt || null;
         if (vr !== (row.variant || '')) body.variant = vr;
+        if ($('mg-role') && $('mg-role').value !== (it.p.role === 'pembanding' ? 'pembanding' : 'uji')) body.role = $('mg-role').value;
         if (!Object.keys(body).length) { cur.msg = 'Tidak ada perubahan.'; cur.mode = null; paint(); return; }
         api('PATCH', '/api/runs/' + id, body).then(function (r) { done(r, 'Perubahan disimpan dan tercatat di jejak.', 'variant' in body); });
       } else if (act === 'delgo') {
@@ -502,13 +507,46 @@ function fillForm() {
   $('f-cmp').innerHTML = INFO.comparators.length ? INFO.comparators.map(function (c) { return '<option value="' + esc(c.lot) + '">' + esc(c.name) + ' \u00b7 ' + esc(c.lot) + '</option>'; }).join('') : '<option value="">(belum ada pembanding)</option>';
   if (!$('f-date').value) $('f-date').value = todayISO();
   if (!$('f-ana').value) $('f-ana').value = anaStored();   // F12: diingat per sesi, tetap bisa diubah
-  mediumDerived(); buildGrid(); anaUpdate();
+  mediumDerived(); buildGrid(); anaUpdate(); kindUpdate();
 }
 function shortDesc(s) { return String(s).replace(/\s*\(.*\)\s*$/, ''); }
 function mediumDerived() {
   var m = mediumInfo(); $('f-vol').value = m && m.volume_text ? m.volume_text : '';
   $('f-app').value = m ? [m.apparatus, m.rpm_text].filter(Boolean).join(' \u00b7 ') : ''; $('f-met').value = m && m.method ? m.method : '';
 }
+// F26 (B): combobox = pilih dari daftar ATAU ketik bebas (nilai baru tersimpan sebagai teks). Daftar = nilai yang sudah ada pada semua produk (server: options).
+var CBX = { 'f-vol': 'volume', 'f-app': 'apparatus', 'f-met': 'method' };
+function cbOptions(id) { var o = (INFO && INFO.options && INFO.options[CBX[id]]) || [], cur = (mediumInfo() || {}), own = id === 'f-vol' ? cur.volume_text : id === 'f-met' ? cur.method : [cur.apparatus, cur.rpm_text].filter(Boolean).join(' \u00b7 '); return (own && o.indexOf(own) < 0 ? [own] : []).concat(o); }
+var cbState = {};
+function cbRender(id, filter) {
+  var ul = $('lb-' + $(id).id.replace('f-', '')), all = cbOptions(id), q = (filter || '').toLowerCase(), list = q ? all.filter(function (x) { return x.toLowerCase().indexOf(q) >= 0; }) : all;
+  cbState[id] = { list: list, active: -1 };
+  ul.innerHTML = list.length ? list.map(function (x, i) { return '<li role="option" id="op-' + id + '-' + i + '" data-i="' + i + '" aria-selected="false" style="padding:8px 10px;cursor:pointer;border-radius:var(--pharos-radius);font-size:14px">' + esc(x) + '</li>'; }).join('') : '<li role="presentation" style="padding:8px 10px;color:var(--pharos-muted);font-size:13px">Tidak ada pilihan yang cocok. Teks yang diketik tetap dipakai.</li>';
+}
+function cbOpen(id, filter) { cbRender(id, filter); var ul = $('lb-' + id.replace('f-', '')); ul.hidden = false; $(id).setAttribute('aria-expanded', 'true'); }
+function cbClose(id) { var ul = $('lb-' + id.replace('f-', '')); ul.hidden = true; $(id).setAttribute('aria-expanded', 'false'); $(id).removeAttribute('aria-activedescendant'); }
+function cbMove(id, d) {
+  var st2 = cbState[id], ul = $('lb-' + id.replace('f-', '')); if (!st2 || !st2.list.length) return;
+  st2.active = (st2.active + d + st2.list.length) % st2.list.length;
+  Array.prototype.forEach.call(ul.querySelectorAll('[role=option]'), function (li, i) { var on = i === st2.active; li.setAttribute('aria-selected', on ? 'true' : 'false'); li.style.background = on ? 'var(--pharos-blue-tint)' : ''; if (on) { $(id).setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } });
+}
+function cbPick(id, i) { var st2 = cbState[id]; if (!st2 || st2.list[i] === undefined) return; $(id).value = st2.list[i]; cbClose(id); $(id).dispatchEvent(new Event('input', { bubbles: true })); $(id).focus(); }
+Object.keys(CBX).forEach(function (id) {
+  var el = $(id), ul = $('lb-' + id.replace('f-', ''));
+  el.addEventListener('keydown', function (e) {
+    var open = !ul.hidden;
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) cbOpen(id, ''); cbMove(id, 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (!open) cbOpen(id, ''); cbMove(id, -1); }
+    else if (e.key === 'Enter') { if (open && cbState[id] && cbState[id].active >= 0) { e.preventDefault(); cbPick(id, cbState[id].active); } }
+    else if (e.key === 'Escape') { if (open) { e.preventDefault(); e.stopPropagation(); cbClose(id); } }
+    else if (e.key === 'Tab') cbClose(id);
+  });
+  el.addEventListener('input', function () { if (document.activeElement === el) cbOpen(id, el.value === '' ? '' : el.value); });
+  el.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== el && !ul.contains(document.activeElement)) cbClose(id); }, 120); });
+  ul.addEventListener('mousedown', function (e) { var li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); cbPick(id, Number(li.getAttribute('data-i'))); } });
+});
+document.addEventListener('click', function (e) { var b = e.target.closest('[data-cb]'); if (!b) return; var id = 'f-' + b.getAttribute('data-cb'), ul = $('lb-' + b.getAttribute('data-cb')); if (ul.hidden) { cbOpen(id, ''); $(id).focus(); } else cbClose(id); });
+['f-vol', 'f-app', 'f-met'].forEach(function (id) { $(id).addEventListener('input', schedulePreview); });
 function readGrid() {
   var rows = [];
   for (var v = 0; v < NV; v++) { var r = []; for (var c = 1; c < TP.length; c++) { var el = $('g-' + v + '-' + c); r.push(el ? el.value : ''); } rows.push(r); }
@@ -543,20 +581,27 @@ function styleInputs() {
   var inputs = $('grid').querySelectorAll('input[data-v]');
   Array.prototype.forEach.call(inputs, function (el) { var n = numOf(el.value); el.style.cssText = (el.value.trim() === '' ? INP_OFF : (isNaN(n) ? INP_ON + ';border-color:var(--pharos-warn-ink);background:var(--pharos-yellow-tint)' : INP_ON)); });
 }
+function kindOf() { var r = document.querySelector('input[name="f-kind"]:checked'); return r ? r.value : 'uji'; }
+function kindUpdate() {
+  var pb = kindOf() === 'pembanding'; $('brandWrap').hidden = !pb; $('brandWrap').style.display = pb ? 'flex' : 'none'; $('f-cmp').disabled = pb;
+  $('f-cmp').title = pb ? 'Tidak dipakai: data pembanding tidak dibandingkan dengan pembanding lain.' : '';
+}
+Array.prototype.forEach.call(document.querySelectorAll('input[name="f-kind"]'), function (r) { r.addEventListener('change', function () { kindUpdate(); schedulePreview(); }); });
+$('f-brand').addEventListener('input', schedulePreview);
 function collect() {
   var g = readGrid(), vessels = [], bad = 0;
   g.forEach(function (r, v) {
     var vals = r.map(function (x) { var n = numOf(x); if (n !== null && isNaN(n)) { bad++; return null; } return n; });
     if (vals.some(function (x) { return x !== null; })) vessels.push({ no: v + 1, values: vals });
   });
-  return { bad: bad, body: { medium: selVal('f-med'), batch: selVal('f-batch').trim(), variant: selVal('f-var').trim(), test_date: selVal('f-date') || null, comparator: selVal('f-cmp') || null, timepoints: TP.slice(1), vessels: vessels } };
+  return { bad: bad, body: { medium: selVal('f-med'), batch: selVal('f-batch').trim(), variant: selVal('f-var').trim(), test_date: selVal('f-date') || null, comparator: kindOf() === 'pembanding' ? null : (selVal('f-cmp') || null), kind: kindOf(), brand: kindOf() === 'pembanding' ? selVal('f-brand').trim() : undefined, timepoints: TP.slice(1), vessels: vessels, meta: { volume_text: selVal('f-vol').trim(), apparatus_text: selVal('f-app').trim(), method: selVal('f-met').trim() } } };
 }
 function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(runPreview, 350); styleInputs(); }
 function runPreview() {
   var c = collect(), seq = ++previewSeq;
   lastPrev = null;
   if (!c.body.vessels.length) { paintPreview(null, c); saveUpdate(); return; }
-  var body = JSON.parse(JSON.stringify(c.body)); if (!body.batch) body.batch = '(batch belum diisi)';
+  var body = JSON.parse(JSON.stringify(c.body)); if (!body.batch) body.batch = '(batch belum diisi)'; if (body.kind === 'pembanding' && !body.brand) body.brand = '(merek belum diisi)';
   api('POST', '/api/products/' + PID + '/runs/preview', body).then(function (r) {
     if (seq !== previewSeq) return;
     if (r.status === 200) { lastPrev = r.j; paintPreview(r.j, c); } else paintPreview({ error: (r.j.details || [r.j.error || 'Pratinjau gagal']).join('; ') }, c);
@@ -573,7 +618,7 @@ function paintPreview(p, c) {
     if (c && c.bad) checks += '<li style="display:flex;gap:10px">' + warnIcon + '<span>' + c.bad + ' isian bukan angka (diabaikan).</span></li>';
     setChecks(checks); return;
   }
-  p.times.forEach(function (t, i) { var col = TP.indexOf(t); if (col < 1) return; $('s-avg-' + col).textContent = fmt(p.stats.avg[i]); $('s-min-' + col).textContent = fmt(p.stats.min[i]); $('s-max-' + col).textContent = fmt(p.stats.max[i]); $('s-rsd-' + col).textContent = fmt(p.stats.rsd[i]); });
+  p.times.forEach(function (t, i) { var col = TP.indexOf(t); if (col < 1) return; [['avg', p.stats.avg[i]], ['min', p.stats.min[i]], ['max', p.stats.max[i]], ['rsd', p.stats.rsd[i]]].forEach(function (z) { var td = $('s-' + z[0] + '-' + col); td.textContent = fmtR(z[1]); td.title = typeof z[1] === 'number' && isFinite(z[1]) ? 'Nilai penuh: ' + z[1].toFixed(4).replace('.', ',') : ''; }); });
   var f = p.f2, mi = mediumInfo(), medName = mi ? mi.name : '';
   if (f && f.langkah4 && f.langkah4.f2 !== null) {   // F17: pratinjau resmi = Langkah 4; hitung ulang tim n=3 hanya catatan
     var L = f.langkah4, k = KB[L.kind] || KB.not;
@@ -583,7 +628,7 @@ function paintPreview(p, c) {
     drawPreviewChart(f, c);
   } else {
     $('pvF2').textContent = '–'; $('pvBadge').style.display = 'none'; $('pvChart').innerHTML = ''; $('pvLegend').innerHTML = '';
-    $('pvNote').textContent = f ? 'f2 belum dapat dihitung: butuh minimal 3 titik waktu yang terisi pada kedua profil.' : 'Belum ada pembanding untuk medium ini; run tetap bisa disimpan tanpa f2.';
+    $('pvNote').textContent = c && c.body.kind === 'pembanding' ? 'Data pembanding: tidak ada f2 untuk pembanding sendiri. Setelah disimpan, data ini menjadi acuan f2 bagi produk uji pada medium yang sama.' : (f ? 'f2 belum dapat dihitung: butuh minimal 3 titik waktu yang terisi pada kedua profil.' : 'Belum ada pembanding untuk medium ini; run tetap bisa disimpan tanpa f2. Isi data pembanding lewat Jenis data: Produk pembanding.');
   }
   p.checks.forEach(function (x) { checks += '<li style="display:flex;gap:10px">' + (x.level === 'ok' ? okIcon : (x.level === 'warn' ? warnIcon : infoIcon)) + '<span>' + esc(x.text) + '</span></li>'; });
   (p.warnings || []).forEach(function (x) { checks += '<li style="display:flex;gap:10px">' + warnIcon + '<span>' + esc(x.message) + '</span></li>'; });
@@ -611,13 +656,25 @@ function drawPreviewChart(f, c) {
 }
 // nama analis: wajib diketik (2 sampai 80 karakter); dikirim bersama tiap simpan
 var ana = $('f-ana'), save = $('saveBtn'), aw = $('anaWarn');
+function anaReason(v) {   // F26 (C): alasan ditulis dalam teks (bukan hanya warna kuning)
+  var t = String(v == null ? '' : v).trim().replace(/ {2,}/g, ' '), n = Array.from(t).length;
+  if (!t) return 'belum diisi';
+  if (n < 2) return 'terlalu pendek (minimal 2 karakter)';
+  if (n > 80) return 'terlalu panjang (maksimal 80 karakter, sekarang ' + n + ')';
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(t)) return 'berisi karakter kendali yang tidak diizinkan';
+  return '';
+}
+var ANA_HELP = 'Ketik nama analis yang menguji sampel ini: nama orangnya, bukan akun masuk (Formdev/Andev). Wajib; 2 sampai 80 karakter. Nama ini tercatat di jejak.';
 function anaUpdate() {
-  var ok = !!anaValid(ana.value);
-  aw.innerHTML = ok ? okIcon + '<span>Nama analis terisi.</span>' : warnIcon + '<span><b>Nama analis belum diisi.</b> Ketik nama Anda (2 sampai 80 karakter); wajib sebelum run disimpan.</span>';
+  var ok = !!anaValid(ana.value), why = anaReason(ana.value), hint = $('anaHint');
+  ana.style.borderColor = ok ? 'var(--pharos-control)' : 'var(--pharos-warn-ink)'; ana.style.background = ok ? 'var(--pharos-white)' : 'var(--pharos-yellow-tint)';
+  ana.setAttribute('aria-invalid', ok ? 'false' : 'true');
+  if (hint) { hint.textContent = ok ? ANA_HELP : 'Kolom berwarna kuning karena nama analis ' + why + '. ' + ANA_HELP; hint.style.color = ok ? 'var(--pharos-muted)' : 'var(--pharos-warn-ink)'; }
+  aw.innerHTML = ok ? okIcon + '<span>Nama analis terisi.</span>' : warnIcon + '<span><b>Nama analis ' + esc(why) + '.</b> Ketik nama analis yang menguji sampel ini (2 sampai 80 karakter); wajib sebelum run disimpan.</span>';
   saveUpdate();
 }
 function saveUpdate() {
-  var c = collect().body, ok = !!anaValid(ana.value) && c.batch.length > 0 && c.vessels.length > 0 && !!lastPrev && !lastPrev.error && lastPrev.duplicate.status !== 'sama_persis';
+  var c = collect().body, ok = !!anaValid(ana.value) && c.batch.length > 0 && c.vessels.length > 0 && (c.kind !== 'pembanding' || Array.from(c.brand || '').length >= 2) && !!lastPrev && !lastPrev.error && lastPrev.duplicate.status !== 'sama_persis';
   save.setAttribute('aria-disabled', ok ? 'false' : 'true');
   save.style.background = ok ? 'var(--pharos-blue)' : 'var(--pharos-control)'; save.style.color = ok ? 'var(--pharos-white)' : 'var(--pharos-slate)'; save.style.cursor = ok ? 'pointer' : 'not-allowed';
 }
@@ -704,7 +761,7 @@ function newProduct() {
   if (!anaValid(ana.value)) { toast('Ketik nama analis dulu (2 sampai 80 karakter) sebelum membuat produk baru.'); return Promise.resolve(null); }
   var fld = function (id, lab, ph) { return '<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px"><label for="' + id + '" style="font-size:12px;font-weight:600;color:var(--pharos-slate)">' + lab + '</label><input id="' + id + '" placeholder="' + ph + '" autocomplete="off" style="height:40px;padding:0 10px;border:1px solid var(--pharos-control);border-radius:var(--pharos-radius);font-size:14px"></div>'; };
   var read = function (box) { var g = function (id) { return box.querySelector('#' + id).value.trim(); }; return { product_name: g('np-n'), strength: g('np-s'), dosage_form: g('np-f'), api: g('np-a'), project_code: g('np-c') }; };
-  return dialog('Produk baru', '<div style="font-size:12.5px;color:var(--pharos-muted)">Isi sesuai nama di sheet. Aplikasi memeriksa produk serupa sebelum membuat.</div>' + fld('np-n', 'Nama produk', 'Nama produk') + fld('np-s', 'Kekuatan', 'Kekuatan') + fld('np-f', 'Bentuk sediaan', 'Bentuk sediaan') + fld('np-a', 'Zat aktif (opsional)', '') + fld('np-c', 'Kode project (opsional)', ''), [{ text: 'Batal', value: null }, { text: 'Periksa dan buat', value: 'ok', primary: true }], read).then(function (v) {
+  return dialog('Produk baru', '<div style="font-size:12.5px;color:var(--pharos-muted)">Isi sesuai nama di sheet. Aplikasi memeriksa produk serupa sebelum membuat. Produk baru langsung bisa diisi data uji, data pembanding, dan metode analisis di Tambah data run, tanpa unggah ke Studio.</div>' + fld('np-n', 'Nama produk', 'Nama produk') + fld('np-s', 'Kekuatan', 'Kekuatan') + fld('np-f', 'Bentuk sediaan', 'Bentuk sediaan') + fld('np-a', 'Zat aktif (opsional)', '') + fld('np-c', 'Kode project (opsional)', ''), [{ text: 'Batal', value: null }, { text: 'Periksa dan buat', value: 'ok', primary: true }], read).then(function (v) {
     var d = dialog.last; if (v !== 'ok') return null;
     if (!d.product_name || !d.strength || !d.dosage_form) { toast('Nama produk, kekuatan, dan bentuk sediaan wajib diisi.'); return null; }
     var q = '/api/products/match?product=' + encodeURIComponent(d.product_name) + '&strength=' + encodeURIComponent(d.strength) + '&form=' + encodeURIComponent(d.dosage_form) + '&code=' + encodeURIComponent(d.project_code || '');
@@ -728,7 +785,7 @@ save.addEventListener('click', function () { if (save.getAttribute('aria-disable
 function doSave() {
   var c = collect().body, mi = mediumInfo(), prev = lastPrev, name = anaValid(ana.value);
   var f = prev.f2 && prev.f2.langkah4;
-  var sum = '<div style="font-size:13.5px"><div><b>' + esc(INFO.product.name) + '</b>, batch <b>' + esc(c.batch) + '</b>' + (c.variant ? ' (' + esc(c.variant) + ')' : '') + ', ' + esc(mi ? mi.name : '') + '</div>' +
+  var sum = '<div style="font-size:13.5px"><div><b>' + esc(INFO.product.name) + '</b>' + (c.kind === 'pembanding' ? ' <span style="font-size:12px;background:var(--pharos-ink);color:var(--pharos-white);border-radius:var(--pharos-radius);padding:1px 6px">PEMBANDING: ' + esc(c.brand) + '</span>' : '') + ', batch <b>' + esc(c.batch) + '</b>' + (c.variant ? ' (' + esc(c.variant) + ')' : '') + ', ' + esc(mi ? mi.name : '') + '</div>' +
     '<div style="margin-top:6px">Vessel terisi: ' + prev.n_vessels + ' \u00b7 titik waktu: ' + c.timepoints.length + (f && f.f2 !== null ? ' \u00b7 f2 ' + fmt(f.f2) + ' (' + esc(KT[f.kind]) + ') terhadap ' + esc(prev.comparator.name) : ' \u00b7 tanpa f2') + '</div>' +
     '<div style="margin-top:6px">Analis: <b>' + esc(name) + '</b></div>' +
     (prev.duplicate.status === 'bentrok' ? '<div style="margin-top:10px;padding:10px 12px;border-radius:var(--pharos-radius);background:var(--pharos-yellow-tint);color:var(--pharos-warn-ink)"><b>Identitas run sudah ada</b> dengan nilai yang berbeda. Pilih tindakan.</div>' : '') + '</div>';

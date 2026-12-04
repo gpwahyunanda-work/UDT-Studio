@@ -12,13 +12,13 @@ async function audit(db, { analystId, userId, action, runId, reason, requestId, 
 const lastRemoval = async (db, id) => (await db.query('SELECT kind, seq FROM run_removal WHERE run_id=$1 ORDER BY seq DESC LIMIT 1', [id])).rows[0] || null;
 const lockRun = async (db, id) => {
   await db.query('SELECT pg_advisory_xact_lock($1::bigint)', [id]);   // serialisasi hapus/pulihkan/ubah pada run yang sama
-  const r = (await db.query('SELECT run_id, is_valid, invalid_reason, note, variant FROM run WHERE run_id=$1', [id])).rows[0];
+  const r = (await db.query('SELECT run_id, is_valid, invalid_reason, note, variant, role_declared FROM run WHERE run_id=$1', [id])).rows[0];
   if (!r) throw new HttpError(404, 'Run tidak ditemukan');
   return r;
 };
 
 export async function patchRun(db, { id, body, analystName, userId, requestId, ipHash }) {
-  const allowed = ['is_valid', 'invalid_reason', 'note', 'variant'];
+  const allowed = ['is_valid', 'invalid_reason', 'note', 'variant', 'role'];   // F26 (G): 'role' = peran tercatat (uji/pembanding); memperbaiki data lama yang tampil sebagai pembanding
   const keys = Object.keys(body || {}).filter((k) => allowed.includes(k));
   const unknown = Object.keys(body || {}).filter((k) => !allowed.includes(k));
   if (unknown.length) throw new HttpError(400, 'Masukan tidak valid', { details: unknown.map((k) => `${k}: tidak boleh diubah`) });
@@ -27,12 +27,21 @@ export async function patchRun(db, { id, body, analystName, userId, requestId, i
   const cur = await lockRun(db, id);
   const lr = await lastRemoval(db, id);
   if (lr && lr.kind !== 'pulihkan') throw new HttpError(409, 'Run sudah dihapus atau ditimpa; pulihkan dulu sebelum mengubah');
-  const next = { is_valid: cur.is_valid, invalid_reason: cur.invalid_reason, note: cur.note, variant: cur.variant };
+  const next = { is_valid: cur.is_valid, invalid_reason: cur.invalid_reason, note: cur.note, variant: cur.variant, role: cur.role_declared };
+  cur.role = cur.role_declared;
   const err = [];
   if ('is_valid' in body) { if (typeof body.is_valid !== 'boolean') err.push('is_valid: harus true atau false'); else next.is_valid = body.is_valid; }
   if ('invalid_reason' in body) { if (body.invalid_reason !== null && typeof body.invalid_reason !== 'string') err.push('invalid_reason: harus teks'); else { const c = body.invalid_reason === null ? '' : cleanText(body.invalid_reason, { multiline: true }); if (c === null) err.push('invalid_reason: ' + BAD_TEXT_MSG); else next.invalid_reason = c || null; } }
   if ('note' in body) { if (body.note !== null && typeof body.note !== 'string') err.push('note: harus teks'); else { const c = body.note === null ? '' : cleanText(body.note, { multiline: true }); if (c === null) err.push('note: ' + BAD_TEXT_MSG); else next.note = c || null; } }
   if ('variant' in body) { if (typeof body.variant !== 'string') err.push('variant: harus teks'); else { const c = cleanText(body.variant); if (c === null) err.push('variant: ' + BAD_TEXT_MSG); else next.variant = c; } }
+  if ('role' in body) {
+    if (!['uji', 'pembanding'].includes(body.role)) err.push('role: harus uji atau pembanding');
+    else {
+      next.role = body.role;
+      const linked = (await db.query('SELECT (EXISTS (SELECT 1 FROM comparison WHERE test_run_id=$1)) AS t, (EXISTS (SELECT 1 FROM comparison WHERE ref_run_id=$1)) AS r', [id])).rows[0];
+      if (body.role !== cur.role_declared && (linked.t || linked.r)) err.push('role: peran run ini sudah ditentukan oleh perbandingan tersimpan (' + (linked.t ? 'uji' : 'pembanding') + '); tidak dapat diubah dari sini');
+    }
+  }
   if ((next.note || '').length > MAX_NOTE || (next.invalid_reason || '').length > MAX_NOTE) err.push('teks terlalu panjang');
   if (next.variant.length > MAX_VARIANT) err.push('variant: terlalu panjang');
   if (next.is_valid) { if (!('invalid_reason' in body)) next.invalid_reason = null; }   // kembali Valid: alasan lama tersimpan di jejak
@@ -41,9 +50,9 @@ export async function patchRun(db, { id, body, analystName, userId, requestId, i
   const changes = [];
   for (const f of allowed) if (String(cur[f] ?? '') !== String(next[f] ?? '')) changes.push([f, cur[f] === null ? null : String(cur[f]), next[f] === null ? null : String(next[f])]);
   if (!changes.length) return { run_id: id, changed: [], unchanged: true };
-  await db.query('UPDATE run SET is_valid=$2, invalid_reason=$3, note=$4, variant=$5 WHERE run_id=$1', [id, next.is_valid, next.invalid_reason, next.note, next.variant]);
+  await db.query('UPDATE run SET is_valid=$2, invalid_reason=$3, note=$4, variant=$5, role_declared=$6 WHERE run_id=$1', [id, next.is_valid, next.invalid_reason, next.note, next.variant, next.role ?? null]);
   await audit(db, { analystId: aid, userId, action: 'run_update', runId: id, reason: next.is_valid ? null : next.invalid_reason, requestId, ipHash, changes });
-  return { run_id: id, changed: changes.map((c) => c[0]), unchanged: false };
+  return { run_id: id, changed: changes.map((c) => (c[0] === 'role' ? 'role' : c[0])), unchanged: false };
 }
 
 export async function removeRun(db, { id, body, analystName, userId, requestId, ipHash }) {
