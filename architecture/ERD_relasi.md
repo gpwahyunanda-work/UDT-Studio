@@ -1,6 +1,6 @@
 # ERD UDT Apps: tabel relasi (sumber kebenaran teks)
 
-Versi 0.5, 4 Des 2026 (F27: migrasi 0009 peran, 0010 approval). Dibuat dari skema nyata: migrasi `db/migrations/0001` sampai `0010`, diterapkan ke PostgreSQL 17 sementara lalu dibaca dari katalog sistem (`pg_catalog`). Gambar ERD ada di halaman ERD pada menu Architecture; bila gambar dan tabel ini berbeda, tabel inilah yang benar. Catatan F27: gambar `erd.html` dibuat sebelum F27 dan belum memuat dua tabel approval (`batch_approval`, `batch_approval_history`); gambar perlu dibuat ulang dengan alat penghasilnya.
+Versi 0.5, 4 Des 2026 (migrasi 0009 peran, 0010 approval). Dibuat dari skema nyata: migrasi `db/migrations/0001` sampai `0010`, diterapkan ke PostgreSQL 17 sementara lalu dibaca dari katalog sistem (`pg_catalog`). Gambar ERD ada di halaman ERD pada menu Architecture; bila gambar dan tabel ini berbeda, tabel inilah yang benar. Catatan: gambar `erd.html` dibuat sebelum migrasi 0010 dan belum memuat dua tabel approval (`batch_approval`, `batch_approval_history`); gambar perlu dibuat ulang dengan alat penghasilnya.
 
 ## Ringkasan
 

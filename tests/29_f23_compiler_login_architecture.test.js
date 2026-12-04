@@ -12,12 +12,12 @@ import { runProfile, f2Between } from '../server/lib/udtBridge.js';
 import { MIN_PW, MAX_PW } from '../server/accounts.js';
 import { extractFunction } from '../scripts/modules_lock.mjs';
 import { createTestDb } from './helpers/db.js';
-import { loggedIn, Client } from './helpers/http.js';
+import { loggedIn, loginAs, Client } from './helpers/http.js';
 import { REPO } from './helpers/fixtures.js';
 
 const rd = (f) => readFileSync(join(REPO, f), 'utf8');
 let db, W, PID;
-before(async () => { db = await createTestDb('f23'); W = await loggedIn('Penulis Sembilan', '10.23.0.1'); });
+before(async () => { db = await createTestDb('f23'); W = await loginAs('Penulis Sembilan', 'admin', '10.23.0.1'); });
 after(async () => { if (db) await db.drop(); });
 
 const vs = (means) => [1, 2, 3].map((no, i) => ({ no, values: means.map((m) => m + (i - 1) * 0.1) }));

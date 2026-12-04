@@ -157,7 +157,7 @@
   {
    "urutan": 9,
    "id": "erd",
-   "judul": "ERD UDT Apps: 25 tabel penyimpanan data (gambar sebelum F27; tabel relasi teks sudah 25)",
+   "judul": "ERD UDT Apps: 25 tabel penyimpanan data (gambar sebelum migrasi 0010; tabel relasi teks sudah 25)",
    "tipe": "erd",
    "berkas": "erd.html",
    "ringkasan": "Lima domain (Master, Run dan nilai, Perbandingan, Impor dan push, Akun dan audit); tabel relasi teks ERD_relasi.md adalah sumber kebenaran.",

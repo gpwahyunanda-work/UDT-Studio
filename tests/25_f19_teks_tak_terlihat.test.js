@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createTestDb } from './helpers/db.js';
-import { loggedIn, adminLoggedIn } from './helpers/http.js';
+import { loggedIn, loginAs, adminLoggedIn } from './helpers/http.js';
 import { cleanText } from '../server/ingest.js';
 import { validateAnalystName } from '../server/accounts.js';
 import { readWorkbook } from '../server/import/sheetReader.js';
@@ -17,7 +17,7 @@ const BAD = { TAB: 'A\tB', ZWSP: 'A\u200bB', RLO: 'A\u202eB', BEL: 'A\u0007B', B
 before(async () => {
   for (const k of Object.keys(orig)) console[k] = () => {};
   db = await createTestDb('f19');
-  A = await adminLoggedIn('10.19.0.1'); W = await loggedIn('Penulis F19', '10.19.0.2');
+  A = await adminLoggedIn('10.19.0.1'); W = await loginAs('Penulis F19', 'admin', '10.19.0.2');   // F27: tulis Record hanya admin
 });
 after(async () => { Object.assign(console, orig); await db.drop(); });
 

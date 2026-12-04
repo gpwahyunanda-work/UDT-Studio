@@ -4,14 +4,15 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createTestDb } from './helpers/db.js';
-import { loggedIn, adminLoggedIn } from './helpers/http.js';
+import { loggedIn, loginAs, adminLoggedIn } from './helpers/http.js';
 import { cleanText } from '../server/ingest.js';
 import { validateAnalystName } from '../server/accounts.js';
 
 const orig = { error: console.error, log: console.log, warn: console.warn };
 let db, A, W;
 const REC = '/api/record/tables';
-before(async () => { for (const k of Object.keys(orig)) console[k] = () => {}; db = await createTestDb('f21'); A = await adminLoggedIn('10.21.0.1'); W = await loggedIn('Penulis F21', '10.21.0.2'); });
+// F27: W = admin (tulis Record hanya admin)
+before(async () => { for (const k of Object.keys(orig)) console[k] = () => {}; db = await createTestDb('f21'); A = await adminLoggedIn('10.21.0.1'); W = await loginAs('Penulis F21', 'admin', '10.21.0.2'); });
 after(async () => { Object.assign(console, orig); await db.drop(); });
 
 // DOM mini: cukup untuk shell/record.js pada keadaan awal (tanpa jsdom).
