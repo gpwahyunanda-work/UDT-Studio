@@ -157,10 +157,10 @@
   {
    "urutan": 9,
    "id": "erd",
-   "judul": "ERD UDT Apps: 25 tabel penyimpanan data (gambar sebelum migrasi 0010; tabel relasi teks sudah 25)",
+   "judul": "ERD UDT Apps: 25 tabel penyimpanan data",
    "tipe": "erd",
    "berkas": "erd.html",
-   "ringkasan": "Lima domain (Master, Run dan nilai, Perbandingan, Impor dan push, Akun dan audit); tabel relasi teks ERD_relasi.md adalah sumber kebenaran.",
+   "ringkasan": "Enam domain (Master, Run dan nilai, Perbandingan, Impor dan push, Akun dan audit, Approval); tabel relasi teks ERD_relasi.md dibuat dari skema yang sama.",
    "tingkat": "teknis",
    "req": [
     "REQ-003",
@@ -171,8 +171,8 @@
     "REQ-066",
     "REQ-067"
    ],
-   "ukuran_byte": 940513,
-   "sha256": "bb73f6ddff722d42b4d8169df080925f0c0919dfe56d313ca88f54950f667fd3"
+   "ukuran_byte": 955491,
+   "sha256": "2e86ac22c5b3c90f9f666846b6ea3e3a06453319ed4c1f9fb54c47beb3e6bcd6"
   }
  ],
  "lampiran": [

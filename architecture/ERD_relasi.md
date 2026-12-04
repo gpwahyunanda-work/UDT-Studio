@@ -1,6 +1,6 @@
 # ERD UDT Apps: tabel relasi (sumber kebenaran teks)
 
-Versi 0.5, 4 Des 2026 (migrasi 0009 peran, 0010 approval). Dibuat dari skema nyata: migrasi `db/migrations/0001` sampai `0010`, diterapkan ke PostgreSQL 17 sementara lalu dibaca dari katalog sistem (`pg_catalog`). Gambar ERD ada di halaman ERD pada menu Architecture; bila gambar dan tabel ini berbeda, tabel inilah yang benar. Catatan: gambar `erd.html` dibuat sebelum migrasi 0010 dan belum memuat dua tabel approval (`batch_approval`, `batch_approval_history`); gambar perlu dibuat ulang dengan alat penghasilnya.
+Versi 0.6, 4 Des 2026 (migrasi 0008 peran run, 0009 peran, 0010 approval, 0011 hapus produk). Dibuat dari skema nyata: migrasi `db/migrations/0001` sampai `0011`, diterapkan ke PostgreSQL 17 sementara lalu dibaca dari katalog sistem (`pg_catalog`). Gambar ERD ada di halaman ERD pada menu Architecture; bila gambar dan tabel ini berbeda, tabel inilah yang benar. Gambar `erd.html` sudah dibuat ulang dari skema yang sama (25 tabel, 36 relasi).
 
 ## Ringkasan
 
@@ -16,9 +16,9 @@ Versi 0.5, 4 Des 2026 (migrasi 0009 peran, 0010 approval). Dibuat dari skema nya
 | Domain | Tabel (jumlah kolom) |
 |---|---|
 | Akun dan audit | `app_user` (13), `audit_event` (10), `audit_change` (4), `login_attempt` (5), `schema_migration` (4) |
-| Master | `analyst` (3), `compile` (11), `medium` (10), `batch` (5), `compile_alias` (7), `medium_code` (3) |
+| Master | `analyst` (3), `compile` (12), `medium` (10), `batch` (5), `compile_alias` (7), `medium_code` (3) |
 | Impor dan push | `import_run` (5), `studio_push` (6), `import_check` (3), `import_note` (6) |
-| Run dan nilai | `run` (16), `run_timepoint` (3), `run_value` (4), `run_removal` (7), `run_source_block` (13) |
+| Run dan nilai | `run` (17), `run_timepoint` (3), `run_value` (4), `run_removal` (7), `run_source_block` (13) |
 | Perbandingan | `conclusion_code` (2), `comparison` (11), `comparison_point` (3) |
 | Approval | `batch_approval` (6), `batch_approval_history` (10) |
 
