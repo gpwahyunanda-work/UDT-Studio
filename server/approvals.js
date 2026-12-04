@@ -20,17 +20,20 @@ export async function listApprovals(q, compileId) {
   return { approvals: r.rows };
 }
 
-async function target(q, compileId, batch, variant) {
+function checkKey(batch, variant) {
   if (typeof batch !== 'string' || !batch.trim() || batch.length > 200) throw new HttpError(400, 'Masukan tidak valid', { details: ['batch: wajib'] });
   if (variant !== undefined && variant !== null && typeof variant !== 'string') throw new HttpError(400, 'Masukan tidak valid', { details: ['variant: harus teks'] });
-  const v = variant || '';
+  return { batch, variant: variant || '' };
+}
+async function target(q, compileId, batch, variant) {
+  const { variant: v } = checkKey(batch, variant);
   const ok = await q('SELECT 1 FROM run_visible r JOIN batch b ON b.batch_id=r.batch_id WHERE r.compile_id=$1 AND b.batch_no=$2 AND r.variant=$3 LIMIT 1', [compileId, batch, v]);
   if (!ok.rowCount) throw new HttpError(404, 'Batch (dan varian) ini tidak ditemukan pada produk');
   return { batch, variant: v };
 }
 
 export async function approvalHistory(q, compileId, batch, variant) {
-  const t = await target(q, compileId, batch, variant);
+  const t = checkKey(batch, variant);   // riwayat tetap terbaca walau semua run batch sedang dihapus
   const r = await q(`SELECT h.history_id, h.action, h.from_status, h.to_status, h.officer_name, h.officer_title, h.note, u.display_name AS account,
       to_char(h.at_utc AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at
     FROM batch_approval a JOIN batch_approval_history h ON h.approval_id=a.approval_id LEFT JOIN app_user u ON u.user_id=h.actor_user_id
